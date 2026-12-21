@@ -386,3 +386,16 @@ describe("Authoritative Server-side Stage Validators", () => {
     });
   });
 });
+
+describe("intent overclaim check", () => {
+  it("flags intent stated as fact and ignores hedged or denied intent", async () => {
+    const { assertsUnprovenIntent } = await import("../server/text-quality");
+    expect(assertsUnprovenIntent("She clearly took the roadmap herself for personal gain.")).toBe(
+      true,
+    );
+    expect(assertsUnprovenIntent("Mira deliberately widened the regex.")).toBe(true);
+    expect(assertsUnprovenIntent("There is no evidence anyone acted deliberately.")).toBe(false);
+    expect(assertsUnprovenIntent("Whether Mira acted on purpose is unknown.")).toBe(false);
+    expect(assertsUnprovenIntent("The v17 change may have been an honest mistake.")).toBe(false);
+  });
+});

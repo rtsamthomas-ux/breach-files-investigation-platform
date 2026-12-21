@@ -10,7 +10,25 @@ type LeaderboardEntry = {
   last_activity_at: string;
 };
 
-export function LeaderboardView() {
+function formatWhen(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function LeaderboardView({
+  currentUsername,
+  onSignIn,
+}: {
+  /** Signed-in player's name, used to highlight their row. Undefined when signed out. */
+  currentUsername?: string | undefined;
+  onSignIn?: () => void;
+} = {}) {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -50,7 +68,7 @@ export function LeaderboardView() {
 
         <div className="flex items-center gap-3">
           <div
-            className={`flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider ${
+            className={`flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider ${
               connected
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
                 : "border-warning/40 bg-warning/10 text-warning"
@@ -74,6 +92,23 @@ export function LeaderboardView() {
         </div>
       </div>
 
+      {connected && !currentUsername && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-primary/30 bg-primary/5 p-4 text-sm">
+          <p className="text-muted-foreground">
+            Only signed-in investigators are ranked. Your progress on this device isn&apos;t listed
+            here.
+          </p>
+          {onSignIn && (
+            <button
+              onClick={onSignIn}
+              className="border border-primary px-3 py-1.5 font-mono text-xs font-bold tracking-wider text-primary hover:bg-primary/10"
+            >
+              SIGN IN TO JOIN
+            </button>
+          )}
+        </div>
+      )}
+
       {!connected && (
         <div className="border border-border bg-background p-4 text-xs text-muted-foreground">
           <div className="flex items-center gap-2 font-mono text-warning">
@@ -91,55 +126,81 @@ export function LeaderboardView() {
 
       <div className="overflow-x-auto border border-border bg-card">
         <table className="w-full text-left font-mono text-xs">
-          <thead className="border-b border-border bg-muted/40 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <thead className="border-b border-border bg-muted/40 text-[11px] uppercase tracking-wider text-muted-foreground">
             <tr>
               <th className="p-3">Rank</th>
               <th className="p-3">Investigator</th>
               <th className="p-3">Stages Cleared</th>
               <th className="p-3">Total Score</th>
               <th className="p-3">Investigation Status</th>
-              <th className="p-3">Last Submission</th>
+              <th className="p-3">Last Active</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {entries.length > 0 ? (
-              entries.map((entry, idx) => (
-                <tr key={entry.username} className="hover:bg-muted/20">
-                  <td className="p-3 font-bold text-primary">#{idx + 1}</td>
-                  <td className="p-3">
-                    <div className="flex items-center gap-2 font-semibold text-foreground">
-                      <Shield className="h-3.5 w-3.5 text-muted-foreground" />
-                      {entry.username}
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <span className="font-semibold">{entry.stages_completed}</span> / 5 Stages
-                  </td>
-                  <td className="p-3">
-                    <span className="font-bold text-foreground">{entry.total_score}</span> / 500 Pts
-                  </td>
-                  <td className="p-3">
-                    {entry.case_concluded ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400">
-                        <CheckCircle2 className="h-3 w-3" /> CONCLUDED
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-warning">ACTIVE INQUIRY</span>
-                    )}
-                  </td>
-                  <td className="p-3 text-[11px] text-muted-foreground">
-                    {entry.last_activity_at
-                      ? new Date(entry.last_activity_at).toLocaleTimeString()
-                      : "—"}
-                  </td>
-                </tr>
-              ))
+              entries.map((entry, idx) => {
+                const isYou = Boolean(currentUsername) && entry.username === currentUsername;
+                return (
+                  <tr
+                    key={entry.username}
+                    aria-current={isYou ? "true" : undefined}
+                    className={
+                      isYou
+                        ? "bg-primary/10 outline outline-1 outline-primary/50"
+                        : "hover:bg-muted/20"
+                    }
+                  >
+                    <td className="p-3 font-bold text-primary">
+                      {idx < 3 ? ["🥇", "🥈", "🥉"][idx] : `#${idx + 1}`}
+                      {idx < 3 && <span className="sr-only">Rank {idx + 1}</span>}
+                    </td>
+                    <td className="p-3">
+                      <div className="flex items-center gap-2 font-semibold text-foreground">
+                        <Shield className="h-3.5 w-3.5 text-muted-foreground" />
+                        {entry.username}
+                        {isYou && (
+                          <span className="border border-primary/50 px-1.5 text-[10px] text-primary">
+                            YOU
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-3">
+                      <span className="font-semibold">{entry.stages_completed}</span> / 5 Stages
+                    </td>
+                    <td className="p-3">
+                      <span className="font-bold text-foreground">{entry.total_score}</span> / 500
+                      Pts
+                    </td>
+                    <td className="p-3">
+                      {entry.case_concluded ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+                          <CheckCircle2 className="h-3 w-3" /> CONCLUDED
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-warning">ACTIVE INQUIRY</span>
+                      )}
+                    </td>
+                    <td className="p-3 text-[11px] text-muted-foreground">
+                      {entry.last_activity_at ? formatWhen(entry.last_activity_at) : "—"}
+                    </td>
+                  </tr>
+                );
+              })
             ) : (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-muted-foreground">
-                  {loading
-                    ? "Loading leaderboard rankings..."
-                    : "No verified participant submissions recorded yet. Complete stages to earn your place on the board."}
+                <td colSpan={6} className="p-10 text-center text-muted-foreground">
+                  {loading ? (
+                    "Loading leaderboard rankings..."
+                  ) : (
+                    <div className="mx-auto max-w-sm space-y-2">
+                      <Trophy className="mx-auto h-8 w-8 text-primary/60" />
+                      <p className="font-sans text-sm text-foreground">The board is empty.</p>
+                      <p className="font-sans">
+                        Sign in and pass a stage to be the first name on it.
+                      </p>
+                    </div>
+                  )}
                 </td>
               </tr>
             )}

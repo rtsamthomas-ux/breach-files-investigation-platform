@@ -68,6 +68,7 @@ const COMMON_EVIDENCE_CHIPS = [
   "ACL-CHK-206",
   "STS-ISS-208",
   "SCH-LOG-209",
+  "API-VAL-211",
   "ADM-SES-214",
   "AUTH-11",
   "AUTH-14",
@@ -77,6 +78,7 @@ const COMMON_EVIDENCE_CHIPS = [
   "ART-EXP-302",
   "ART-LOG-306",
   "ART-PRX-312",
+  "NET-13",
   "ART-RES-313",
   "ART-DUP-305",
   "ART-SAN-314",
@@ -266,7 +268,7 @@ export function WitnessInvestigation({
               <Users className="h-5 w-5 animate-pulse" />
             </div>
             <div>
-              <div className="font-mono text-[10px] uppercase tracking-widest text-violet-400">
+              <div className="font-mono text-[11px] uppercase tracking-widest text-violet-400">
                 DIGITAL INTERVIEW ROOM // CASE BF-007
               </div>
               <h2 className="font-mono text-xl font-bold tracking-wide text-foreground">
@@ -348,7 +350,7 @@ export function WitnessInvestigation({
                     <span className="h-2 w-2 rounded-full border border-zinc-600" />
                   )}
                 </div>
-                <span className="mt-1 font-mono text-[10px] text-muted-foreground">
+                <span className="mt-1 font-mono text-[11px] text-muted-foreground">
                   {tab.count}
                 </span>
               </button>
@@ -399,10 +401,10 @@ export function WitnessInvestigation({
                       <div>
                         <div className="font-mono text-sm font-bold text-foreground">{w.name}</div>
                         <div className="text-xs text-violet-400 font-mono">{w.role}</div>
-                        <div className="text-[10px] text-muted-foreground">{w.department}</div>
+                        <div className="text-[11px] text-muted-foreground">{w.department}</div>
                       </div>
 
-                      <div className="flex flex-col items-end gap-1 font-mono text-[9px]">
+                      <div className="flex flex-col items-end gap-1 font-mono text-[10px]">
                         <span className="border border-zinc-700 bg-black/40 px-1.5 py-0.5 text-muted-foreground">
                           {w.clearanceLevel}
                         </span>
@@ -424,7 +426,7 @@ export function WitnessInvestigation({
 
               {/* Scope of Knowledge Card */}
               <div className="mt-4 border border-zinc-800 bg-zinc-950 p-4">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
                   Scope of Knowledge: {selectedWitness.name}
                 </span>
                 <ul className="mt-2 space-y-1.5 text-xs text-zinc-300">
@@ -448,7 +450,7 @@ export function WitnessInvestigation({
                       RECORDED INTERVIEW LOG // {selectedWitness.name.toUpperCase()}
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="font-mono text-[11px] text-muted-foreground">
                     6 Recorded Statements (UTC Certified)
                   </span>
                 </div>
@@ -471,10 +473,10 @@ export function WitnessInvestigation({
                             <span className="font-mono text-xs font-bold text-violet-400">
                               {stmt.id}
                             </span>
-                            <span className="border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                            <span className="border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                               {stmt.topic}
                             </span>
-                            <span className="font-mono text-[10px] text-zinc-500">
+                            <span className="font-mono text-[11px] text-zinc-400">
                               {stmt.timestamp}
                             </span>
                           </div>
@@ -482,7 +484,7 @@ export function WitnessInvestigation({
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => toggleFlag(stmt.id)}
-                              className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[9px] transition-colors ${
+                              className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[10px] transition-colors ${
                                 isFlagged
                                   ? "border-amber-500 bg-amber-500/20 text-amber-300"
                                   : "border-zinc-800 text-muted-foreground hover:border-zinc-600"
@@ -496,7 +498,7 @@ export function WitnessInvestigation({
 
                         {/* Interviewer Question */}
                         <div className="mt-1 rounded bg-zinc-900/50 p-2 text-xs text-zinc-300">
-                          <span className="font-mono text-[10px] font-bold text-muted-foreground">
+                          <span className="font-mono text-[11px] font-bold text-muted-foreground">
                             INVESTIGATOR:{" "}
                           </span>
                           {stmt.question}
@@ -504,7 +506,7 @@ export function WitnessInvestigation({
 
                         {/* Witness Response */}
                         <div className="mt-2 rounded border-l-2 border-violet-500 bg-violet-950/10 p-2.5 text-xs text-foreground leading-relaxed">
-                          <span className="font-mono text-[10px] font-bold text-violet-400">
+                          <span className="font-mono text-[11px] font-bold text-violet-400">
                             {selectedWitness.name.toUpperCase()}:{" "}
                           </span>
                           "{stmt.answer}"
@@ -512,13 +514,13 @@ export function WitnessInvestigation({
 
                         {/* Evidence Linkage Chips */}
                         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pt-1">
-                          <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                             Related Case Evidence:
                           </span>
                           {stmt.linkedEvidenceIds.map((ev) => (
                             <span
                               key={ev}
-                              className="border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-cyan-300"
+                              className="border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-cyan-300"
                             >
                               {ev}
                             </span>
@@ -542,7 +544,7 @@ export function WitnessInvestigation({
 
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="font-mono text-[9px] uppercase text-emerald-400">
+                    <label className="font-mono text-[10px] uppercase text-emerald-400">
                       Established by Testimony & Logs
                     </label>
                     <textarea
@@ -562,7 +564,7 @@ export function WitnessInvestigation({
                     />
                   </div>
                   <div>
-                    <label className="font-mono text-[9px] uppercase text-amber-400">
+                    <label className="font-mono text-[10px] uppercase text-amber-400">
                       Disputed Claims / Tensions
                     </label>
                     <textarea
@@ -582,7 +584,7 @@ export function WitnessInvestigation({
                     />
                   </div>
                   <div>
-                    <label className="font-mono text-[9px] uppercase text-cyan-400">
+                    <label className="font-mono text-[10px] uppercase text-cyan-400">
                       Unknowns & Follow-Up Questions
                     </label>
                     <textarea
@@ -651,7 +653,7 @@ export function WitnessInvestigation({
                     <div className="max-w-2xl">
                       <div className="flex items-center gap-2 font-mono text-xs font-bold text-violet-400">
                         <span>{claim.id} // CASE WALL CLAIM</span>
-                        <span className="border border-zinc-800 bg-black/50 px-1.5 py-0.5 text-[9px] text-zinc-400">
+                        <span className="border border-zinc-800 bg-black/50 px-1.5 py-0.5 text-[10px] text-zinc-400">
                           Source: {claim.sourceWitness}
                         </span>
                       </div>
@@ -698,7 +700,7 @@ export function WitnessInvestigation({
 
                   {/* Supporting Evidence Tag Selector */}
                   <div className="mt-3">
-                    <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+                    <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
                       <span>ATTACH TECHNICAL EVIDENCE IDS:</span>
                       <span className="text-violet-400">
                         {current.citedEvidenceIds.length} Selected
@@ -711,7 +713,7 @@ export function WitnessInvestigation({
                           <button
                             key={ev}
                             onClick={() => toggleClaimEvidence(claim.id, ev)}
-                            className={`border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                            className={`border px-2 py-0.5 font-mono text-[11px] transition-colors ${
                               isCited
                                 ? "border-violet-400 bg-violet-950 text-violet-300 font-bold"
                                 : "border-zinc-800 bg-zinc-900/60 text-muted-foreground hover:border-zinc-700"
@@ -774,10 +776,9 @@ export function WitnessInvestigation({
               Phase 3 — Witness Credibility & Intent Ledger
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Distinguish factual reliability from possible malice or culpability. A witness who is
-              mistaken (such as Jonah Pike on proxy telemetry) is not necessarily malicious, and an
-              engineer who author an unreviewed commit (such as Mira Vance) cannot be convicted of
-              felony theft without proof of intent.
+              Judge each witness on two separate questions: how closely their statements match the
+              logs, and what the evidence actually shows about their intent. Being mistaken is not
+              the same as being malicious, and a risky action is not proof of motive.
             </p>
           </div>
 
@@ -799,7 +800,7 @@ export function WitnessInvestigation({
 
                   {/* Factual Reliability */}
                   <div>
-                    <label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                    <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                       Factual Reliability (Log Alignment)
                     </label>
                     <select
@@ -830,7 +831,7 @@ export function WitnessInvestigation({
 
                   {/* Motive & Malice */}
                   <div>
-                    <label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                    <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                       Evidentiary Assessment of Motive / Intent
                     </label>
                     <select
@@ -863,7 +864,7 @@ export function WitnessInvestigation({
 
                   {/* Evaluator Rationale */}
                   <div>
-                    <label className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                    <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                       Forensic Rationale
                     </label>
                     <textarea
@@ -923,28 +924,30 @@ export function WitnessInvestigation({
           {/* Pre-Submission Review Summary Cards */}
           <div className="grid grid-cols-2 gap-2 border border-zinc-800 bg-zinc-950 p-3 text-xs md:grid-cols-4">
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">Witness Notes</span>
+              <span className="text-[10px] uppercase text-muted-foreground">Witness Notes</span>
               <div className="mt-0.5 text-violet-300">{totalNotesRecorded} of 4 Recorded</div>
             </div>
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">Case Wall Claims</span>
+              <span className="text-[10px] uppercase text-muted-foreground">Case Wall Claims</span>
               <div className="mt-0.5 text-violet-300">{totalClaimsEvaluated} of 6 Assessed</div>
             </div>
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">Credibility Ledger</span>
+              <span className="text-[10px] uppercase text-muted-foreground">
+                Credibility Ledger
+              </span>
               <div className="mt-0.5 text-violet-300">
                 {totalCredibilityEvaluated} of 4 Complete
               </div>
             </div>
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">Conference Status</span>
+              <span className="text-[10px] uppercase text-muted-foreground">Conference Status</span>
               <div
                 className={isConferenceReady ? "mt-0.5 text-emerald-400" : "mt-0.5 text-amber-400"}
               >
                 {isConferenceReady ? "READY TO CONVENE" : "REQUIRED WORK INCOMPLETE"}
               </div>
               {!isConferenceReady && (
-                <p className="mt-2 font-mono text-[10px] leading-relaxed text-amber-300">
+                <p className="mt-2 font-mono text-[11px] leading-relaxed text-amber-300">
                   To submit, record notes for all 4 witnesses, assess all 6 claims with evidence and
                   a 25-character rationale, complete all 4 credibility assessments, and finish every
                   conference decision.
@@ -957,7 +960,7 @@ export function WitnessInvestigation({
           <div className="border border-violet-500/30 bg-zinc-950 p-5 space-y-4">
             {/* 01: Strongest Corroborated Account */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-violet-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-violet-400">
                 01 / Strongest Corroborated Account of How the Incident Unfolded
               </label>
               <select
@@ -976,7 +979,7 @@ export function WitnessInvestigation({
 
             {/* 02: Material Unresolved Issue */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-violet-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-violet-400">
                 02 / Most Material Unresolved Issue
               </label>
               <select
@@ -995,7 +998,7 @@ export function WitnessInvestigation({
 
             {/* 03: Apparent Contradiction Explained */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-violet-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-violet-400">
                 03 / Apparent Contradiction Explained by Differing Timelines or Knowledge
               </label>
               <select
@@ -1014,7 +1017,7 @@ export function WitnessInvestigation({
 
             {/* 04: Statement Requiring Follow-Up */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-violet-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-violet-400">
                 04 / Witness Statement Requiring Critical Follow-Up
               </label>
               <select
@@ -1042,7 +1045,7 @@ export function WitnessInvestigation({
 
             {/* 05: Next High-Impact Inquiry */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-violet-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-violet-400">
                 05 / Next High-Impact Documentary or Forensic Request
               </label>
               <select

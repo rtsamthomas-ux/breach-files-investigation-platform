@@ -41,3 +41,22 @@ export function citedIds(text: unknown, candidates: readonly string[]): string[]
   const upper = text.toUpperCase();
   return candidates.filter((id) => upper.includes(id.toUpperCase()));
 }
+
+const INTENT_CLAIM =
+  /\b(for personal gain|deliberately|intentionally|on purpose|maliciously|with malice|stole|steal|stealing|sabotag\w*|insider theft|leaked it|clearly (took|stole|leaked|wanted))\b/i;
+const HEDGE =
+  /\b(no|not|never|cannot|can't|without|whether|may|might|could|possibly|unproven|unknown|unclear|unverified|unestablished|unsupported|unconfirmed|if|rather than|instead of|assum\w*|alleg\w*|claim\w*)\b/i;
+
+/**
+ * True when the text states a person's intent as fact, for example
+ * "she clearly took the roadmap for personal gain". Sentences that hedge or
+ * deny intent ("intent is unproven", "no evidence she acted deliberately") do not count.
+ */
+export function assertsUnprovenIntent(...texts: unknown[]): boolean {
+  return texts.some((text) => {
+    if (typeof text !== "string") return false;
+    return text
+      .split(/(?<=[.!?;])\s+/)
+      .some((sentence) => INTENT_CLAIM.test(sentence) && !HEDGE.test(sentence));
+  });
+}

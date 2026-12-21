@@ -79,7 +79,7 @@ export function AdminPortal({ authToken }: { authToken?: string | undefined }) {
             Private review of participant submissions and their recorded answers.
           </p>
         </div>
-        <div className="flex items-center gap-2 border border-primary/40 bg-primary/5 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-primary">
+        <div className="flex items-center gap-2 border border-primary/40 bg-primary/5 px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-primary">
           <ClipboardCheck className="h-3.5 w-3.5" /> ADMIN ONLY
         </div>
       </div>
@@ -99,13 +99,13 @@ export function AdminPortal({ authToken }: { authToken?: string | undefined }) {
           </label>
           <button
             type="submit"
-            className="border border-primary/50 px-3 py-2 font-mono text-[10px] uppercase text-primary hover:bg-primary/10"
+            className="border border-primary/50 px-3 py-2 font-mono text-[11px] uppercase text-primary hover:bg-primary/10"
           >
             Search
           </button>
         </form>
 
-        <label className="flex items-center gap-2 font-mono text-[10px] uppercase text-muted-foreground">
+        <label className="flex items-center gap-2 font-mono text-[11px] uppercase text-muted-foreground">
           Stage
           <select
             value={stageFilter}
@@ -125,13 +125,13 @@ export function AdminPortal({ authToken }: { authToken?: string | undefined }) {
           type="button"
           onClick={() => void loadPage(true)}
           disabled={loading}
-          className="flex items-center gap-2 border border-border px-3 py-2 font-mono text-[10px] text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-50"
+          className="flex items-center gap-2 border border-border px-3 py-2 font-mono text-[11px] text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
         </button>
       </div>
 
-      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
         <span>{totalCount} recorded submissions</span>
         <span>
           Showing {entries.length} / {totalCount}
@@ -149,7 +149,7 @@ export function AdminPortal({ authToken }: { authToken?: string | undefined }) {
 
       <div className="overflow-x-auto border border-border bg-card">
         <table className="w-full min-w-[760px] text-left font-mono text-xs">
-          <thead className="border-b border-border bg-muted/40 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <thead className="border-b border-border bg-muted/40 text-[11px] uppercase tracking-wider text-muted-foreground">
             <tr>
               <th className="p-3">Investigator</th>
               <th className="p-3">Stage</th>
@@ -212,7 +212,7 @@ export function AdminPortal({ authToken }: { authToken?: string | undefined }) {
             type="button"
             onClick={() => void loadPage(false, entries.length)}
             disabled={loading}
-            className="border border-border px-4 py-2 font-mono text-[10px] uppercase text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-50"
+            className="border border-border px-4 py-2 font-mono text-[11px] uppercase text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-50"
           >
             {loading
               ? "Loading…"
@@ -227,7 +227,7 @@ export function AdminPortal({ authToken }: { authToken?: string | undefined }) {
 function ResponseData({ title, value }: { title: string; value: unknown }) {
   return (
     <div>
-      <h3 className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+      <h3 className="mb-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
         {title}
       </h3>
       <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border border-border bg-background p-3 text-[11px] leading-relaxed text-foreground">
