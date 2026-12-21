@@ -71,15 +71,25 @@ export function LeaderboardView({
             className={`flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider ${
               connected
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                : "border-warning/40 bg-warning/10 text-warning"
+                : loading
+                  ? "border-border text-muted-foreground"
+                  : "border-warning/40 bg-warning/10 text-warning"
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                connected ? "bg-emerald-400" : "bg-warning animate-pulse"
+                connected
+                  ? "bg-emerald-400"
+                  : loading
+                    ? "bg-muted-foreground animate-pulse"
+                    : "bg-warning animate-pulse"
               }`}
             />
-            {connected ? "DATABASE SYNCED" : "OFFLINE / LOCAL"}
+            {loading && !connected
+              ? "CONNECTING…"
+              : connected
+                ? "DATABASE SYNCED"
+                : "OFFLINE / LOCAL"}
           </div>
 
           <button
@@ -92,7 +102,7 @@ export function LeaderboardView({
         </div>
       </div>
 
-      {connected && !currentUsername && (
+      {connected && !loading && !currentUsername && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-primary/30 bg-primary/5 p-4 text-sm">
           <p className="text-muted-foreground">
             Only signed-in investigators are ranked. Your progress on this device isn&apos;t listed
@@ -109,7 +119,7 @@ export function LeaderboardView({
         </div>
       )}
 
-      {!connected && (
+      {!connected && !loading && (
         <div className="border border-border bg-background p-4 text-xs text-muted-foreground">
           <div className="flex items-center gap-2 font-mono text-warning">
             <AlertCircle className="h-4 w-4" />
