@@ -1,46 +1,102 @@
-# Pixel Perfect Vision
+# The Breach Files: Case 07, The Glasshouse Incident
 
-Implement exactly the screenshot and nothing else
+An interactive cyber-forensics investigation. Players work through five stages, each scored on the server:
 
-This project was built with [Lovable](https://lovable.dev).
+| Stage | Name                  | What the player does                                                             |
+| ----- | --------------------- | -------------------------------------------------------------------------------- |
+| 01    | Network Investigation | Correlate network, DNS, authentication and export records and write a report.    |
+| 02    | Access Investigation  | Work out how the service identity obtained access and build an access timeline.  |
+| 03    | Evidence Analysis     | Classify 14 artifacts, compare hashes and assess the claims made about them.     |
+| 04    | Witness Investigation | Weigh six witness claims against the records and settle on a defensible account. |
+| 05    | Incident Response     | Choose proportionate containment, prioritise sources and recommend a decision.   |
 
-## Build with Lovable
+A stage unlocks when the one before it is passed. To pass, a player needs at least 60 points plus the key judgement for that stage (for example the correct conclusion in stage 01). Answer keys live only on the server (`src/server/answer-keys.ts`), so the browser never receives them. Free-text answers are checked for real content, so filler text does not score.
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/6ffda186-9d71-4ba3-8fd6-6cdc5a853261).
+Progress is kept in the browser for players who are not signed in. Signed-in players have their scores saved in Supabase and appear on the leaderboard.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Tech stack
 
-## Development
+- TanStack Start (React 19, file-based routing in `src/routes`) built with Vite
+- Server functions in `src/api` and `src/server`, deployed as Vercel Functions through Nitro
+- Supabase for accounts, progress, submissions and the leaderboard
+- Tailwind CSS v4, Vitest for tests
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Run locally
+
+Requirements: Node.js 22 or newer and npm.
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+npm ci
+cp .env.example .env   # then fill in your Supabase values
 npm run dev
 ```
 
+The game also runs without Supabase. Sign-in and the leaderboard are then unavailable, and progress is kept on the device.
+
+| Command            | Purpose                                    |
+| ------------------ | ------------------------------------------ |
+| `npm run dev`      | Start the dev server                       |
+| `npm test`         | Run the test suite                         |
+| `npm run lint`     | Run ESLint                                 |
+| `npx tsc --noEmit` | Type check                                 |
+| `npm run build`    | Production build (writes `.vercel/output`) |
+
+## Deploy to Vercel with Supabase
+
+### 1. Create the database
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. Open the SQL Editor and run the three files in `supabase/migrations` in date order. See [`supabase/README.md`](supabase/README.md).
+3. Under Authentication, URL Configuration, set the Site URL to your production address (for example `https://your-app.vercel.app`) and add it to the Redirect URLs. Password reset emails link back to this address.
+
+### 2. Create the Vercel project
+
+1. In Vercel, choose Add New, Project, and import this repository.
+2. The framework comes from `vercel.json` (TanStack Start). Keep the default install and build commands (`npm install`, `npm run build`).
+3. Under Settings, General, use Node.js 22.x or newer.
+4. Add these environment variables for Production and Preview. The values are in Supabase under Project Settings, API.
+
+| Name                            | Value                                                     | Sent to the browser |
+| ------------------------------- | --------------------------------------------------------- | ------------------- |
+| `VITE_SUPABASE_URL`             | `https://<project-ref>.supabase.co`                       | Yes                 |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_...`) or legacy anon key | Yes                 |
+| `SUPABASE_URL`                  | The same project URL                                      | No                  |
+| `SUPABASE_SECRET_KEY`           | Secret key (`sb_secret_...`) or legacy `service_role` key | No                  |
+
+Use the bare project URL, without `/rest/v1` or a trailing slash. Never put the secret key in a `VITE_` variable, because those are bundled into the browser.
+
+5. Deploy. `VITE_` values are read at build time, so redeploy after you change them.
+
+### 3. Check the deployment
+
+1. Open the site, sign up from **Investigator Login**, and confirm the email if your Supabase project requires it.
+2. Pass stage 01 and open **Leaderboard**. Your callsign should appear with a score.
+3. If the leaderboard says it is unavailable, read the function logs in Vercel for the Supabase error, and check that the migrations ran and `SUPABASE_SECRET_KEY` is set.
+
 ## Administrator response review
 
-The dashboard includes an **Admin Responses** view for reviewing participant submissions. It is visible only to accounts whose `public.profiles.role` is `admin`. The server checks the signed-in account's role on every request; participant answers are not sent to ordinary participant accounts.
+The **Admin Responses** view lists participant submissions. Only accounts whose `public.profiles.role` is `admin` can see it, and the server checks that role on every request.
 
-To enable it in a Supabase-backed deployment:
+To create an administrator, sign up normally, then run this in the Supabase SQL Editor with that account's email:
 
-1. Apply all pending files in `supabase/migrations` to the linked Supabase project.
-2. Configure the server runtime with `SUPABASE_URL` and either `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`. Keep this secret server-side; never add it to a `VITE_*` variable.
-3. Create and verify the administrator's normal account. In the Supabase SQL Editor, promote that account explicitly, replacing the email below:
+```sql
+UPDATE public.profiles AS p
+SET role = 'admin'
+FROM auth.users AS u
+WHERE u.id = p.id
+  AND lower(u.email) = lower('admin@example.com');
+```
 
-   ```sql
-   UPDATE public.profiles AS p
-   SET role = 'admin'
-   FROM auth.users AS u
-   WHERE u.id = p.id
-     AND lower(u.email) = lower('admin@example.com');
-   ```
+Sign in again and **Admin Responses** appears in the navigation, with username search, stage filters, paging, submitted answers and score breakdowns. Only submissions made while signed in are recorded.
 
-4. Sign in with that account. **Admin Responses** appears in the dashboard navigation and provides username search, stage filtering, paginated results, submitted answers, and scoring breakdowns.
+## Project layout
 
-Submissions are recorded when a participant is signed in and the server database credentials are configured. Offline/local submissions are not uploaded, and this portal cannot recover answers that were never recorded in `stage_submissions`.
+```
+src/routes/       Pages (index.tsx holds the dashboard and stage 01)
+src/components/   Stages 02-05, leaderboard, sign-in and admin views
+src/lib/          Case data shown to players (no answers) and the Supabase browser client
+src/server/       Answer keys, scoring, validators and the Supabase server client (server only)
+src/api/          Server functions called from the browser
+supabase/         Database migrations
+src/test/         Vitest tests
+```

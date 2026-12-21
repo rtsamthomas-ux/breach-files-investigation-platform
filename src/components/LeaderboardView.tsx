@@ -81,11 +81,10 @@ export function LeaderboardView() {
             LIVE LEADERBOARD NOTICE
           </div>
           <p className="mt-1 leading-relaxed">
-            {message ||
-              "Supabase database credentials are not yet configured in environment variables."}
+            {message || "The live leaderboard is not available right now."}
             <br />
-            Scores for local runs are validated on the server, but public rankings will populate
-            once Supabase keys are configured and the SQL migration has been applied.
+            Your stage results are still scored on the server and your progress is kept on this
+            device. Rankings appear here for signed-in investigators.
           </p>
         </div>
       )}

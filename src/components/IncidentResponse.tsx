@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { describeSubmission } from "../lib/stage-result";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,10 +17,10 @@ import {
   FACT_HYPOTHESIS_ITEMS,
   RESPONSE_DECISION_OPTIONS,
   SAFE_RECOVERY_STEPS,
-  calculateIncidentResponseScore,
   type IncidentResponseState,
 } from "../lib/stage5-response";
 import { submitStageServerFn } from "../api/submissions";
+import { ContinueButton, StageResultPanel, type StageResult } from "./StageResultPanel";
 
 type Phase = 1 | 2 | 3 | 4 | "completion";
 
@@ -55,12 +56,14 @@ export function IncidentResponse({
   done,
   authToken,
   onComplete,
+  onContinue,
   initialPhase = 1,
   initialResponse,
 }: {
   done: boolean;
   authToken?: string | undefined;
-  onComplete: (response: IncidentResponseState) => void;
+  onComplete: (response: IncidentResponseState, completedStages?: number[]) => void;
+  onContinue: () => void;
   initialPhase?: Phase | 5;
   initialResponse?: IncidentResponseState;
 }) {
@@ -74,15 +77,13 @@ export function IncidentResponse({
   const [isSubmitted, setIsSubmitted] = useState(done || Boolean(initialResponse));
   const [submissionMessage, setSubmissionMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [result, setResult] = useState<StageResult | null>(null);
 
   // Phase 1 State
   const [phase1, setPhase1] = useState<Phase1State>(
     initialResponse?.phase1 ?? {
-      selectedActionIds: ["ACT-01", "ACT-02"],
-      actionPriorities: {
-        "ACT-01": "immediate",
-        "ACT-02": "immediate",
-      },
+      selectedActionIds: [],
+      actionPriorities: {},
       justification: "",
     },
   );
@@ -90,16 +91,11 @@ export function IncidentResponse({
   // Phase 2 State
   const [phase2, setPhase2] = useState<Phase2State>(
     initialResponse?.phase2 ?? {
-      selectedSourceIds: ["SRC-01", "SRC-02", "SRC-03", "SRC-04"],
-      sourcePriorities: {
-        "SRC-01": 1,
-        "SRC-02": 1,
-        "SRC-03": 1,
-        "SRC-04": 1,
-      },
-      custodian: "Incident Response Lead (SecOps)",
-      acquisitionMethod: "Read-only snapshot with SHA-256 verification and container log freeze",
-      evidenceLockerLocation: "Forensic Storage Vault / S3 read-only legal-hold enclave",
+      selectedSourceIds: [],
+      sourcePriorities: {},
+      custodian: "",
+      acquisitionMethod: "",
+      evidenceLockerLocation: "",
       chainOfCustodyNotes: "",
     },
   );
@@ -107,16 +103,8 @@ export function IncidentResponse({
   // Phase 3 State
   const [phase3, setPhase3] = useState<Phase3State>(
     initialResponse?.phase3 ?? {
-      scopeResponses: {
-        "SCP-01": "Audit all access under /projects/* during config v17 deployment window.",
-        "SCP-02": "Enforce container-level IAM boundaries and remove broad S3 permissions.",
-        "SCP-03": "Verify export-worker-03 was the solitary container executing job EB-2041.",
-        "SCP-04": "Confirm STS instance profile used; rotate temporary session credentials.",
-        "SCP-05": "Correlate border gateway flow logs and request partner SFTP transfer records.",
-        "SCP-06":
-          "Attribute incident to lack of peer review on commit a94f2b1 and overly broad wildcard.",
-      },
-      selectedRecoveryStepIds: ["REC-01", "REC-02", "REC-03", "REC-04", "REC-05"],
+      scopeResponses: {},
+      selectedRecoveryStepIds: [],
       recoveryPlanRationale: "",
     },
   );
@@ -124,7 +112,7 @@ export function IncidentResponse({
   // Phase 4 State
   const [phase4, setPhase4] = useState<Phase4State>(
     initialResponse?.phase4 ?? {
-      decisionId: "DEC-OPT-01",
+      decisionId: "",
       classifications: {},
       decisionRationale: "",
       nextInvestigationSteps: "",
@@ -190,42 +178,28 @@ export function IncidentResponse({
     }
   };
 
-  // Scoring calculation (Max 100)
-  const scoreBreakdown = useMemo(() => {
-    return calculateIncidentResponseScore({ phase1, phase2, phase3, phase4 });
-  }, [phase1, phase2, phase3, phase4]);
-
   const submitResponse = async () => {
     if (!isPhase4Valid || isSubmitting) return;
     setIsSubmitting(true);
     setSubmissionMessage("");
     try {
-      const result = await submitStageServerFn({
+      const response = await submitStageServerFn({
         data: {
           stageId: 5,
           authToken,
           payload: { phase1, phase2, phase3, phase4 },
         },
       });
-      setSubmissionMessage(
-        !result.success
-          ? result.remarks
-          : result.persistedToSupabase
-            ? `Response verified and saved (${result.score}/100).`
-            : `Response verified for this session (${result.score}/100). Progress will not sync across sessions until cloud storage is configured.`,
-      );
-      if (result.success && result.passed) {
+      setResult(response);
+      setSubmissionMessage(describeSubmission(response));
+      if (response.success && response.passed) {
         setIsSubmitted(true);
         setHighestVisitedPhase(5);
         setCurrentPhase("completion");
-        onComplete({ phase1, phase2, phase3, phase4 });
-      } else if (result.success) {
-        setSubmissionMessage(
-          `Response did not meet the server pass threshold (${result.score}/100). Revise and submit again.`,
-        );
+        onComplete({ phase1, phase2, phase3, phase4 }, response.completedStages);
       }
     } catch {
-      setSubmissionMessage("Server verification failed. Please retry your response.");
+      setSubmissionMessage("The server could not check your response. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -260,6 +234,8 @@ export function IncidentResponse({
     setHighestVisitedPhase(1);
     setIsSubmitted(false);
     setShowResetConfirm(false);
+    setResult(null);
+    setSubmissionMessage("");
   };
 
   const phases = [
@@ -506,11 +482,7 @@ export function IncidentResponse({
                     }}
                     className={`cursor-pointer border p-4 transition-all ${
                       isSelected
-                        ? action.category === "destructive"
-                          ? "border-red-500 bg-red-950/20"
-                          : action.category === "disproportionate"
-                            ? "border-amber-500 bg-amber-950/20"
-                            : "border-emerald-500 bg-emerald-950/20"
+                        ? "border-emerald-500 bg-emerald-950/20"
                         : "border-border bg-card/60 hover:border-zinc-700"
                     }`}
                   >
@@ -519,11 +491,7 @@ export function IncidentResponse({
                         <div
                           className={`flex h-5 w-5 items-center justify-center border font-mono text-[10px] ${
                             isSelected
-                              ? action.category === "destructive"
-                                ? "border-red-500 bg-red-500 text-white"
-                                : action.category === "disproportionate"
-                                  ? "border-amber-500 bg-amber-500 text-black"
-                                  : "border-emerald-500 bg-emerald-500 text-black"
+                              ? "border-emerald-500 bg-emerald-500 text-black"
                               : "border-zinc-700 text-transparent"
                           }`}
                         >
@@ -533,18 +501,6 @@ export function IncidentResponse({
                           {action.id}
                         </span>
                       </div>
-
-                      <span
-                        className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 border ${
-                          action.category === "appropriate"
-                            ? "border-emerald-500/30 text-emerald-400 bg-emerald-500/10"
-                            : action.category === "disproportionate"
-                              ? "border-amber-500/30 text-amber-400 bg-amber-500/10"
-                              : "border-red-500/30 text-red-400 bg-red-500/10"
-                        }`}
-                      >
-                        {action.category}
-                      </span>
                     </div>
 
                     <h3 className="mt-2.5 font-mono text-sm font-bold text-foreground">
@@ -691,7 +647,7 @@ export function IncidentResponse({
 
                           const nextPriorities = { ...prev.sourcePriorities };
                           if (!exists && !nextPriorities[source.id]) {
-                            nextPriorities[source.id] = source.recommendedPriority;
+                            nextPriorities[source.id] = 2;
                           }
 
                           return {
@@ -703,9 +659,7 @@ export function IncidentResponse({
                       }}
                       className={`cursor-pointer border p-3.5 transition-all ${
                         isSelected
-                          ? source.category === "distractor"
-                            ? "border-amber-500/70 bg-amber-950/20"
-                            : "border-emerald-500 bg-emerald-950/20"
+                          ? "border-emerald-500 bg-emerald-950/20"
                           : "border-border bg-card/60 hover:border-zinc-700"
                       }`}
                     >
@@ -724,18 +678,6 @@ export function IncidentResponse({
                             {source.id}
                           </span>
                         </div>
-
-                        <span
-                          className={`font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.5 border ${
-                            source.category === "critical"
-                              ? "border-emerald-500/40 text-emerald-300 bg-emerald-500/10"
-                              : source.category === "high"
-                                ? "border-cyan-500/40 text-cyan-300 bg-cyan-500/10"
-                                : "border-zinc-700 text-zinc-500 bg-zinc-900"
-                          }`}
-                        >
-                          {source.category}
-                        </span>
                       </div>
 
                       <h4 className="mt-2 font-mono text-xs font-bold text-foreground">
@@ -998,9 +940,7 @@ export function IncidentResponse({
                       }}
                       className={`cursor-pointer border p-3 transition-all ${
                         isSelected
-                          ? !step.recommended
-                            ? "border-red-500 bg-red-950/20"
-                            : "border-emerald-500 bg-emerald-950/20"
+                          ? "border-emerald-500 bg-emerald-950/20"
                           : "border-border bg-card/60 hover:border-zinc-700"
                       }`}
                     >
@@ -1008,9 +948,7 @@ export function IncidentResponse({
                         <div
                           className={`flex h-4 w-4 items-center justify-center border font-mono text-[9px] ${
                             isSelected
-                              ? !step.recommended
-                                ? "border-red-500 bg-red-500 text-white font-bold"
-                                : "border-emerald-500 bg-emerald-500 text-black font-bold"
+                              ? "border-emerald-500 bg-emerald-500 text-black font-bold"
                               : "border-zinc-700 text-transparent"
                           }`}
                         >
@@ -1120,9 +1058,7 @@ export function IncidentResponse({
                       onClick={() => setPhase4((prev) => ({ ...prev, decisionId: opt.id }))}
                       className={`cursor-pointer border p-4 transition-all ${
                         isSelected
-                          ? opt.isOptimal
-                            ? "border-emerald-500 bg-emerald-950/30"
-                            : "border-amber-500 bg-amber-950/30"
+                          ? "border-emerald-500 bg-emerald-950/30"
                           : "border-border bg-card/60 hover:border-zinc-700"
                       }`}
                     >
@@ -1139,22 +1075,11 @@ export function IncidentResponse({
                             {opt.label}
                           </span>
                         </div>
-
-                        {opt.isOptimal && (
-                          <span className="border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-emerald-400">
-                            Recommended Stance
-                          </span>
-                        )}
                       </div>
 
                       <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
                         {opt.description}
                       </p>
-
-                      <div className="mt-2 text-[11px] font-mono text-zinc-400">
-                        <span className="text-zinc-500">Legal & Operational Implications: </span>
-                        {opt.implications}
-                      </div>
                     </div>
                   );
                 })}
@@ -1302,9 +1227,8 @@ export function IncidentResponse({
       {/* ========================================================= */}
       {currentPhase === "completion" && done && !initialResponse && (
         <div className="border border-amber-500/40 bg-amber-500/5 p-5 font-mono text-sm text-amber-200">
-          This browser has the stage completion record but not the submitted response details. The
-          report is hidden to avoid showing an inaccurate score. Signed submissions remain available
-          to an administrator for review.
+          Stage 05 is complete. The details of your submitted response are not stored on this
+          device, so the report is not shown again here.
         </div>
       )}
       {currentPhase === "completion" && (!done || initialResponse) && (
@@ -1347,119 +1271,23 @@ export function IncidentResponse({
               </div>
             </div>
 
-            {/* Score Assessment Card */}
-            <div className="mt-6 border border-border bg-black/40 p-5 md:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="font-mono text-[11px] uppercase tracking-widest text-emerald-400">
-                    INCIDENT RESPONSE SCORE BREAKDOWN
-                  </span>
-                  <div className="mt-1 flex items-baseline gap-3">
-                    <span className="font-mono text-3xl font-bold tracking-tight text-foreground">
-                      {scoreBreakdown.total}
-                    </span>
-                    <span className="font-mono text-sm text-muted-foreground">/ 100 PTS</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`border px-3 py-1 font-mono text-xs font-bold uppercase tracking-wider ${
-                      scoreBreakdown.total >= 85
-                        ? "border-emerald-500 bg-emerald-500/20 text-emerald-400"
-                        : scoreBreakdown.total >= 70
-                          ? "border-cyan-500 bg-cyan-500/20 text-cyan-400"
-                          : "border-amber-500 bg-amber-500/20 text-amber-400"
-                    }`}
-                  >
-                    {scoreBreakdown.total >= 85
-                      ? "EXEMPLARY FORENSIC RIGOR"
-                      : scoreBreakdown.total >= 70
-                        ? "DEFENSIBLE RESPONSE"
-                        : "DEFICIENT IN PARTS"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Score Category Grid */}
-              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                <div className="border border-border bg-card/60 p-3">
-                  <div className="font-mono text-[10px] uppercase text-muted-foreground">
-                    Containment
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
-                    {scoreBreakdown.containmentScore} / 20
-                  </div>
-                </div>
-                <div className="border border-border bg-card/60 p-3">
-                  <div className="font-mono text-[10px] uppercase text-muted-foreground">
-                    Preservation
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
-                    {scoreBreakdown.preservationScore} / 20
-                  </div>
-                </div>
-                <div className="border border-border bg-card/60 p-3">
-                  <div className="font-mono text-[10px] uppercase text-muted-foreground">
-                    Scope & Recovery
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
-                    {scoreBreakdown.scopeScore} / 20
-                  </div>
-                </div>
-                <div className="border border-border bg-card/60 p-3">
-                  <div className="font-mono text-[10px] uppercase text-muted-foreground">
-                    Decision Rigor
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
-                    {scoreBreakdown.decisionScore} / 20
-                  </div>
-                </div>
-                <div className="border border-border bg-card/60 p-3">
-                  <div className="font-mono text-[10px] uppercase text-muted-foreground">
-                    Report Quality
-                  </div>
-                  <div className="mt-1 font-mono text-lg font-bold text-emerald-400">
-                    {scoreBreakdown.reportScore} / 20
-                  </div>
-                </div>
-              </div>
-
-              {/* Specific feedback callouts */}
-              <div className="mt-4 space-y-1.5 border-t border-border/80 pt-4 font-mono text-xs">
-                {scoreBreakdown.hasDestructiveActions && (
-                  <div className="text-red-400">
-                    • Penalty applied: Destructive containment actions selected that cause evidence
-                    spoliation.
-                  </div>
-                )}
-                {scoreBreakdown.hasDisproportionateShutdown && (
-                  <div className="text-amber-400">
-                    • Penalty applied: Company-wide export shutdown was disproportionate to the
-                    isolated configuration issue.
-                  </div>
-                )}
-                {scoreBreakdown.hasUnsafeRecovery && (
-                  <div className="text-red-400">
-                    • Penalty applied: Re-enabling cron jobs unverified risks repeating exposure.
-                  </div>
-                )}
-                {scoreBreakdown.declaredPrematureBreach && (
-                  <div className="text-amber-400">
-                    • Deducted points: Declaring confirmed external breach contradicts evidence
-                    showing external transmission is unproven.
-                  </div>
-                )}
-                {!scoreBreakdown.hasDestructiveActions &&
-                  !scoreBreakdown.hasDisproportionateShutdown &&
-                  !scoreBreakdown.declaredPrematureBreach && (
-                    <div className="text-emerald-400">
-                      ✓ Strong forensic discipline: Avoided destructive actions, respected
-                      evidentiary boundaries, and properly prioritized non-destructive containment.
-                    </div>
-                  )}
-              </div>
-            </div>
+            {result ? (
+              <StageResultPanel
+                stageNumber={5}
+                result={result}
+                areas={[
+                  { key: "containmentScore", label: "Containment", max: 20 },
+                  { key: "preservationScore", label: "Preservation", max: 20 },
+                  { key: "scopeScore", label: "Scope & Recovery", max: 20 },
+                  { key: "decisionScore", label: "Decision", max: 20 },
+                  { key: "reportScore", label: "Report Quality", max: 20 },
+                ]}
+              />
+            ) : (
+              <p className="mt-6 font-mono text-xs text-muted-foreground">
+                Stage 05 is complete. Your score is recorded with your progress.
+              </p>
+            )}
 
             {/* Evidence-Based Case Conclusions */}
             <div className="mt-6 space-y-4">
@@ -1591,10 +1419,7 @@ export function IncidentResponse({
                 <ChevronLeft className="h-4 w-4" /> BACK TO DECISION
               </button>
 
-              <div className="flex items-center gap-2 font-mono text-xs font-bold text-emerald-400">
-                <CheckCircle2 className="h-5 w-5" />
-                CASE 07 INVESTIGATION & RESPONSE COMPLETE
-              </div>
+              <ContinueButton label="VIEW THE LEADERBOARD" onContinue={onContinue} />
             </div>
           </div>
         </div>

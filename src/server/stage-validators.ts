@@ -1,30 +1,33 @@
-import {
-  STAGE3_ARTIFACTS,
-  INVESTIGATIVE_CLAIMS,
-  type ArtifactClassification,
-  type ClaimStatus,
-} from "../lib/stage3-evidence";
-import { calculateIncidentResponseScore, type IncidentResponseState } from "../lib/stage5-response";
-import { calculateStage4Score, type Stage4ScoringPayload } from "../lib/stage4-scoring";
+import { STAGE3_ARTIFACTS, INVESTIGATIVE_CLAIMS, type ClaimStatus } from "../lib/stage3-evidence";
+import type { IncidentResponseState } from "../lib/stage5-response";
+import { STAGE1_KEY, STAGE2_KEY, STAGE3_KEY } from "./answer-keys";
+import { calculateStage4Score, type Stage4ScoringPayload } from "./scoring/stage4";
+import { calculateIncidentResponseScore, isStage5Passing } from "./scoring/stage5";
+import { citedIds, isMeaningfulText } from "./text-quality";
 
 // ============================================================================
 // AUTHORITATIVE SERVER-SIDE VALIDATION & SCORING FOR STAGES 1 TO 5
 //
-// These algorithms run exclusively on the server to prevent client score tampering.
-// Browser clients cannot submit raw score numbers or forge completed flags.
+// Browser clients send their answers; only the server knows the answer keys,
+// computes the score, and decides whether a stage is passed.
 // ============================================================================
+
+export type SerializableValue =
+  string | number | boolean | null | SerializableValue[] | { [key: string]: SerializableValue };
 
 export type StageValidationResult = {
   stageId: number;
   score: number;
   maxScore: number;
   passed: boolean;
+  /** Points per scoring area. Never contains the answers themselves. */
   breakdown: Record<string, SerializableValue>;
   remarks: string;
+  /** Short, specific coaching notes. They point at weak areas without giving the answer away. */
+  feedback: string[];
 };
 
-export type SerializableValue =
-  string | number | boolean | null | SerializableValue[] | { [key: string]: SerializableValue };
+export const PASS_SCORE = 60;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -45,12 +48,17 @@ function uniqueIds(value: unknown): string[] {
   return [...new Set(ids.map((id) => id.toUpperCase().trim()).filter(Boolean))];
 }
 
+function intersect(ids: readonly string[], allowed: readonly string[]): string[] {
+  return ids.filter((id) => allowed.includes(id));
+}
+
 // ----------------------------------------------------------------------------
 // STAGE 1: Network Investigation
 // ----------------------------------------------------------------------------
 export type Stage1Payload = {
   finding?: string;
   evidenceIds?: string | string[];
+  timelineIds?: string[];
   alternative?: string;
   nextEvidence?: string;
   reasoning?: string;
@@ -60,40 +68,65 @@ export function validateStage1(payload: Stage1Payload): StageValidationResult {
   const safePayload = asRecord(payload) as Stage1Payload;
   const finding = asText(safePayload.finding).trim();
   const submittedIds = uniqueIds(safePayload.evidenceIds);
+  const reasoning = asText(safePayload.reasoning);
 
-  const alternative = asText(safePayload.alternative).trim();
-  const nextEvidence = asText(safePayload.nextEvidence).trim();
-  const reasoning = asText(safePayload.reasoning).trim();
+  const relevantIds = [...STAGE1_KEY.supportingIds, ...STAGE1_KEY.limitationIds];
+  const supporting = intersect(submittedIds, STAGE1_KEY.supportingIds);
+  const limitation = intersect(submittedIds, STAGE1_KEY.limitationIds);
+  const distractors = intersect(submittedIds, STAGE1_KEY.distractorIds);
 
-  const supportedIds = ["SCH-01", "AUTH-05", "DOC-06", "EXP-09"];
-  const usefulIds = submittedIds.filter((id) => supportedIds.includes(id));
-  const hasStaging = submittedIds.includes("EXP-09");
+  const conclusionCorrect = finding === STAGE1_KEY.conclusion;
   const hasRead = submittedIds.includes("DOC-06");
-  const avoidsOverclaim =
-    finding === "Access and staging are supported; external delivery is unconfirmed.";
-  const includesAlternative = alternative.length >= 20;
-  const includesNextStep = nextEvidence.length >= 20;
-  const explainsReasoning = reasoning.length >= 40;
+  const hasStaging = submittedIds.includes("EXP-09");
+  const alternativeOk = isMeaningfulText(safePayload.alternative, 20);
+  const nextStepOk = isMeaningfulText(safePayload.nextEvidence, 20);
+  const reasoningOk = isMeaningfulText(reasoning, 40);
+  const reasoningCitesEvidence = citedIds(reasoning, relevantIds).length >= 2;
 
-  const score = Math.min(
-    100,
-    usefulIds.length * 10 +
-      (hasStaging ? 10 : 0) +
-      (hasRead ? 10 : 0) +
-      (avoidsOverclaim ? 20 : 0) +
-      (includesAlternative ? 10 : 0) +
-      (includesNextStep ? 10 : 0) +
-      (explainsReasoning ? 10 : 0),
+  const conclusionScore = conclusionCorrect ? 30 : 0;
+  const evidenceScore = Math.max(
+    0,
+    Math.min(30, supporting.length * 6 + limitation.length * 6) - distractors.length * 5,
   );
+  const writtenScore =
+    (alternativeOk ? 10 : 0) +
+    (nextStepOk ? 10 : 0) +
+    (reasoningOk ? 10 : 0) +
+    (reasoningOk && reasoningCitesEvidence ? 10 : 0);
+  const score = Math.min(100, conclusionScore + evidenceScore + writtenScore);
 
-  const reportComplete =
-    finding.length > 0 &&
-    submittedIds.length > 0 &&
-    includesAlternative &&
-    includesNextStep &&
-    explainsReasoning;
+  const passed =
+    conclusionCorrect &&
+    hasRead &&
+    hasStaging &&
+    alternativeOk &&
+    nextStepOk &&
+    reasoningOk &&
+    reasoningCitesEvidence &&
+    score >= PASS_SCORE;
 
-  const passed = score >= 50 && reportComplete;
+  const feedback: string[] = [];
+  if (!conclusionCorrect) {
+    feedback.push(
+      "Your primary conclusion claims more (or less) than the records show. Separate what is confirmed from what is only possible.",
+    );
+  }
+  if (!hasRead || !hasStaging) {
+    feedback.push("Cite the records that show the roadmap was actually read and then staged.");
+  }
+  if (limitation.length === 0) {
+    feedback.push("Cite the record that limits what you can say about external delivery.");
+  }
+  if (distractors.length > 0) {
+    feedback.push(
+      `${distractors.length} cited record(s) involve a different host, person or time and weaken your report.`,
+    );
+  }
+  if (!alternativeOk || !nextStepOk || !reasoningOk) {
+    feedback.push("Write each explanation in full sentences that refer to the case evidence.");
+  } else if (!reasoningCitesEvidence) {
+    feedback.push("Reference at least two relevant record IDs inside your reasoning.");
+  }
 
   return {
     stageId: 1,
@@ -101,18 +134,16 @@ export function validateStage1(payload: Stage1Payload): StageValidationResult {
     maxScore: 100,
     passed,
     breakdown: {
-      usefulIdsCount: usefulIds.length,
-      hasStaging,
-      hasRead,
-      avoidsOverclaim,
-      includesAlternative,
-      includesNextStep,
-      explainsReasoning,
-      reportComplete,
+      conclusionScore,
+      evidenceScore,
+      writtenScore,
+      relevantRecordsCited: supporting.length + limitation.length,
+      distractorsCited: distractors.length,
     },
     remarks: passed
-      ? "Stage 01 Network report verified and defensible."
-      : "Insufficient evidence citations or uncorroborated conclusion.",
+      ? "Stage 01 report is defensible: access and staging are supported and delivery is correctly left unconfirmed."
+      : "Stage 01 report is not yet defensible. Review the notes below and resubmit.",
+    feedback,
   };
 }
 
@@ -126,72 +157,86 @@ export type Stage2Payload = {
   establishedVsUnknown?: string;
   alternative?: string;
   nextEvidence?: string;
+  reasoning?: string;
 };
 
 export function validateStage2(payload: Stage2Payload): StageValidationResult {
   const safePayload = asRecord(payload) as Stage2Payload;
   const submittedIds = uniqueIds(safePayload.evidenceIds);
-
-  const finding = asText(safePayload.finding).trim();
   const timelineIds = uniqueIds(safePayload.timelineIds);
-  const establishedVsUnknown = asText(safePayload.establishedVsUnknown).trim();
-  const alternative = asText(safePayload.alternative).trim();
-  const nextEvidence = asText(safePayload.nextEvidence).trim();
+  const finding = asText(safePayload.finding).trim();
 
-  const keySupportedIds = [
-    "IAM-POL-201",
-    "CFG-AUD-202",
-    "CFG-DEP-203",
-    "ACL-CHK-206",
-    "STS-ISS-208",
-    "SCH-LOG-209",
-    "WKR-CFG-210",
-    "API-VAL-211",
-    "AUTH-EVAL-212",
-    "OBJ-RET-213",
-    "KEY-ROT-215",
-  ];
-  const distractionIds = ["AUTH-LOG-204", "DOC-WEB-205", "SEC-ALR-207"];
+  const matchedKeyIds = intersect(submittedIds, STAGE2_KEY.keyIds);
+  const matchedDistractions = intersect(submittedIds, STAGE2_KEY.distractorIds);
+  const timelineDistractions = intersect(timelineIds, STAGE2_KEY.distractorIds);
 
-  const matchedKeyIds = submittedIds.filter((id) => keySupportedIds.includes(id));
-  const matchedDistractions = submittedIds.filter((id) => distractionIds.includes(id));
-
-  const evidenceScore = Math.min(30, matchedKeyIds.length * 5);
+  const isOptimalFinding = finding === STAGE2_KEY.finding;
+  const evidenceScore = Math.min(25, matchedKeyIds.length * 5);
   const distractionScore =
     matchedDistractions.length === 0 ? 10 : matchedDistractions.length === 1 ? 5 : 0;
+  const findingScore = isOptimalFinding ? 25 : 0;
 
-  const optimalFindingString =
-    "svc-exportbridge accessed the roadmap via a legitimate automated STS token and overprivileged inherited permissions triggered by Config v17; external delivery and human motive remain unestablished.";
-  const isOptimalFinding = finding === optimalFindingString;
-  const findingScore = isOptimalFinding ? 15 : 0;
-
-  const timelineCount = timelineIds.length;
-  const hasPreAccessEvents = timelineIds.some((id) =>
-    ["IAM-POL-201", "CFG-AUD-202", "ACL-CHK-206"].includes(id),
+  const relevantTimeline = intersect(timelineIds, STAGE2_KEY.keyIds).length;
+  const hasPreAccessEvents = intersect(timelineIds, STAGE2_KEY.preAccessIds).length > 0;
+  const hasExecutionEvents = intersect(timelineIds, STAGE2_KEY.executionIds).length > 0;
+  const timelineScore = Math.max(
+    0,
+    Math.min(
+      10,
+      (relevantTimeline >= 5 ? 6 : relevantTimeline >= 3 ? 4 : relevantTimeline) +
+        (hasPreAccessEvents && hasExecutionEvents ? 4 : 0),
+    ) -
+      timelineDistractions.length * 2,
   );
-  const hasExecutionEvents = timelineIds.some((id) =>
-    ["STS-ISS-208", "AUTH-EVAL-212", "OBJ-RET-213"].includes(id),
-  );
-  const timelineOrderBonus = hasPreAccessEvents && hasExecutionEvents ? 5 : 0;
-  const timelineCountScore = timelineCount >= 5 ? 10 : timelineCount >= 3 ? 6 : timelineCount * 2;
-  const timelineScore = Math.min(15, timelineCountScore + timelineOrderBonus);
 
-  const establishedScore = establishedVsUnknown.length >= 40 ? 10 : 0;
-  const alternativeScore = alternative.length >= 30 ? 10 : 0;
-  const nextEvidenceScore = nextEvidence.length >= 30 ? 10 : 0;
+  const establishedOk = isMeaningfulText(safePayload.establishedVsUnknown, 40);
+  const alternativeOk = isMeaningfulText(safePayload.alternative, 30);
+  const nextEvidenceOk = isMeaningfulText(safePayload.nextEvidence, 30);
+  const reasoningOk = isMeaningfulText(safePayload.reasoning, 50);
+  const writtenScore =
+    (establishedOk ? 8 : 0) +
+    (alternativeOk ? 8 : 0) +
+    (nextEvidenceOk ? 7 : 0) +
+    (reasoningOk ? 7 : 0);
 
   const score = Math.min(
     100,
-    evidenceScore +
-      distractionScore +
-      findingScore +
-      timelineScore +
-      establishedScore +
-      alternativeScore +
-      nextEvidenceScore,
+    evidenceScore + distractionScore + findingScore + timelineScore + writtenScore,
   );
+  const passed =
+    isOptimalFinding &&
+    matchedKeyIds.length >= 4 &&
+    matchedDistractions.length <= 1 &&
+    establishedOk &&
+    alternativeOk &&
+    nextEvidenceOk &&
+    reasoningOk &&
+    score >= PASS_SCORE;
 
-  const passed = score >= 50;
+  const feedback: string[] = [];
+  if (!isOptimalFinding) {
+    feedback.push(
+      "Your finding is not supported by the access records. Look at how the identity authenticated and why it was authorized, and avoid claims about intent.",
+    );
+  }
+  if (matchedKeyIds.length < 4) {
+    feedback.push(
+      "Cite more of the policy, configuration, token and authorization records in the access chain.",
+    );
+  }
+  if (matchedDistractions.length > 0) {
+    feedback.push(
+      `${matchedDistractions.length} cited record(s) are unrelated human or build activity. Check usernames, hosts and timing.`,
+    );
+  }
+  if (timelineScore < 6) {
+    feedback.push(
+      "Your timeline should run from the policy and configuration set-up through token issue to the object read.",
+    );
+  }
+  if (!establishedOk || !alternativeOk || !nextEvidenceOk || !reasoningOk) {
+    feedback.push("Write each explanation in full sentences that refer to the case evidence.");
+  }
 
   return {
     stageId: 2,
@@ -203,15 +248,14 @@ export function validateStage2(payload: Stage2Payload): StageValidationResult {
       distractionScore,
       findingScore,
       timelineScore,
-      establishedScore,
-      alternativeScore,
-      nextEvidenceScore,
-      matchedKeyIds,
-      matchedDistractions,
+      writtenScore,
+      keyRecordsCited: matchedKeyIds.length,
+      distractorsCited: matchedDistractions.length,
     },
     remarks: passed
-      ? "Stage 02 Access Analysis verified."
-      : "Insufficient analysis of overprivileged role or container ACLs.",
+      ? "Stage 02 access analysis verified: automated service access through over-broad permissions, with intent and delivery left unproven."
+      : "Stage 02 access analysis is not yet defensible. Review the notes below and resubmit.",
+    feedback,
   };
 }
 
@@ -219,7 +263,7 @@ export function validateStage2(payload: Stage2Payload): StageValidationResult {
 // STAGE 3: Evidence Analysis (The Evidence Lab)
 // ----------------------------------------------------------------------------
 export type Stage3Payload = {
-  classifications?: Record<string, ArtifactClassification>;
+  classifications?: Record<string, string>;
   comparisonsLedger?: Array<{ artifactA: string; artifactB: string; relation: string }>;
   claimAssessments?: Record<string, { status: ClaimStatus; citedArtifacts?: string[] }>;
   selectedFindingId?: string;
@@ -229,11 +273,28 @@ export type Stage3Payload = {
   verdictArtifacts?: string[];
 };
 
+const STAGE3_RELATIONS = [
+  "identical",
+  "different",
+  "altered_metadata",
+  "incomparable",
+  "corroborates",
+];
+
+function isPair(
+  comparison: { artifactA: string; artifactB: string },
+  first: string,
+  second: string,
+): boolean {
+  return (
+    (comparison.artifactA === first && comparison.artifactB === second) ||
+    (comparison.artifactA === second && comparison.artifactB === first)
+  );
+}
+
 export function validateStage3(payload: Stage3Payload): StageValidationResult {
   const safePayload = asRecord(payload) as Stage3Payload;
-  const classifications = asRecord(safePayload.classifications) as NonNullable<
-    Stage3Payload["classifications"]
-  >;
+  const classifications = asRecord(safePayload.classifications);
   const knownArtifactIds = new Set(STAGE3_ARTIFACTS.map((artifact) => artifact.id));
   const comparisonsLedger = Array.isArray(safePayload.comparisonsLedger)
     ? safePayload.comparisonsLedger.filter(
@@ -243,105 +304,116 @@ export function validateStage3(payload: Stage3Payload): StageValidationResult {
           knownArtifactIds.has(item.artifactA) &&
           knownArtifactIds.has(item.artifactB) &&
           item.artifactA !== item.artifactB &&
-          ["identical", "different", "altered_metadata", "incomparable", "corroborates"].includes(
-            item.relation,
-          ),
+          STAGE3_RELATIONS.includes(item.relation),
       )
     : [];
-  const uniqueComparisons = Array.from(
-    new Map(
-      comparisonsLedger.map((comparison) => {
-        const pair = [comparison.artifactA, comparison.artifactB].sort().join(":");
-        return [pair, comparison] as const;
-      }),
-    ).values(),
+  const uniqueComparisons = new Set(
+    comparisonsLedger.map((comparison) =>
+      [comparison.artifactA, comparison.artifactB].sort().join(":"),
+    ),
   );
   const claimAssessments = asRecord(safePayload.claimAssessments) as NonNullable<
     Stage3Payload["claimAssessments"]
   >;
-  const selectedFindingId = asText(safePayload.selectedFindingId);
-  const selectedLimitationId = asText(safePayload.selectedLimitationId);
-  const selectedNextStepId = asText(safePayload.selectedNextStepId);
-  const alternativeTheory = asText(safePayload.alternativeTheory).trim();
   const verdictArtifacts = uniqueIds(safePayload.verdictArtifacts);
 
-  // 1. Provenance Score (up to 25 pts)
-  let provenanceScore = 0;
-  const totalArtifacts = STAGE3_ARTIFACTS.length;
-  let correctClassifications = 0;
-  for (const artifact of STAGE3_ARTIFACTS) {
-    if (classifications[artifact.id] === artifact.expectedClassification) {
-      correctClassifications += 1;
-    }
-  }
-  provenanceScore = Math.round((correctClassifications / totalArtifacts) * 25);
+  // 1. Provenance (max 25)
+  const classified = STAGE3_ARTIFACTS.filter((artifact) =>
+    Boolean(classifications[artifact.id]),
+  ).length;
+  const correctClassifications = STAGE3_ARTIFACTS.filter(
+    (artifact) =>
+      classifications[artifact.id] ===
+      STAGE3_KEY.classifications[artifact.id as keyof typeof STAGE3_KEY.classifications],
+  ).length;
+  const provenanceScore = Math.round((correctClassifications / STAGE3_ARTIFACTS.length) * 25);
 
-  // 2. Hash Integrity Score (up to 25 pts)
-  let integrityScore = 0;
+  // 2. Hash integrity (max 25)
   const hasDigestCorroboration = comparisonsLedger.some(
-    (c) =>
-      ((c.artifactA === "ART-ACQ-301" && c.artifactB === "ART-VER-307") ||
-        (c.artifactA === "ART-VER-307" && c.artifactB === "ART-ACQ-301")) &&
-      c.relation === "corroborates",
+    (c) => isPair(c, "ART-ACQ-301", "ART-VER-307") && c.relation === "corroborates",
   );
   const hasWorkingCopyDifference = comparisonsLedger.some(
     (c) =>
-      ((c.artifactA === "ART-ACQ-301" && c.artifactB === "ART-WRK-304") ||
-        (c.artifactA === "ART-WRK-304" && c.artifactB === "ART-ACQ-301")) &&
+      isPair(c, "ART-ACQ-301", "ART-WRK-304") &&
       (c.relation === "different" || c.relation === "altered_metadata"),
   );
-  const hasIncomparableOrDecoy = comparisonsLedger.some(
+  const hasIncomparableDecoy = comparisonsLedger.some(
     (c) =>
       (c.artifactA === "ART-DUP-305" || c.artifactB === "ART-DUP-305") &&
       c.relation === "incomparable",
   );
-
+  let integrityScore = 0;
   if (hasDigestCorroboration) integrityScore += 10;
   if (hasWorkingCopyDifference) integrityScore += 10;
-  if (hasIncomparableOrDecoy || uniqueComparisons.length >= 3) integrityScore += 5;
-  integrityScore = Math.min(25, integrityScore);
+  if (hasIncomparableDecoy || uniqueComparisons.size >= 3) integrityScore += 5;
 
-  // 3. Claims Score (up to 20 pts: 5 each)
-  let claimScore = 0;
-  for (const claim of INVESTIGATIVE_CLAIMS) {
-    const assessment = claimAssessments[claim.id];
-    if (assessment && assessment.status === claim.expectedStatus) {
-      claimScore += 5;
-    }
-  }
+  // 3. Claims (max 20)
+  const correctClaims = INVESTIGATIVE_CLAIMS.filter(
+    (claim) =>
+      claimAssessments[claim.id]?.status ===
+      STAGE3_KEY.claimStatuses[claim.id as keyof typeof STAGE3_KEY.claimStatuses],
+  ).length;
+  const claimScore = correctClaims * 5;
 
-  // 4. Citation Quality (up to 15 pts)
+  // 4. Citations (max 15)
   let citationScore = 0;
-  const claim1Cites = claimAssessments["CLAIM-1"]?.citedArtifacts || [];
-  if (claim1Cites.includes("ART-ACQ-301") || claim1Cites.includes("ART-EXP-302")) {
+  const claim1Cites = claimAssessments["CLAIM-1"]?.citedArtifacts ?? [];
+  if (claim1Cites.includes("ART-ACQ-301") || claim1Cites.includes("ART-EXP-302"))
     citationScore += 4;
-  }
-  const claim2Cites = claimAssessments["CLAIM-2"]?.citedArtifacts || [];
-  if (claim2Cites.includes("ART-WRK-304")) {
+  if ((claimAssessments["CLAIM-2"]?.citedArtifacts ?? []).includes("ART-WRK-304"))
     citationScore += 3;
-  }
-  const claim3Cites = claimAssessments["CLAIM-3"]?.citedArtifacts || [];
-  if (claim3Cites.includes("ART-LOG-306")) {
+  if ((claimAssessments["CLAIM-3"]?.citedArtifacts ?? []).includes("ART-LOG-306"))
     citationScore += 4;
-  }
   if (verdictArtifacts.includes("ART-ACQ-301") && verdictArtifacts.includes("ART-VER-307")) {
     citationScore += 4;
   }
   citationScore = Math.min(15, citationScore);
 
-  // 5. Verdict Uncertainty & Next Steps (up to 15 pts)
-  let uncertaintyScore = 0;
-  if (selectedFindingId === "V-FIND-1") uncertaintyScore += 5;
-  if (selectedLimitationId === "V-LIM-1") uncertaintyScore += 4;
-  if (selectedNextStepId === "V-STEP-1") uncertaintyScore += 3;
-  if (alternativeTheory.length >= 30) uncertaintyScore += 3;
-  uncertaintyScore = Math.min(15, uncertaintyScore);
+  // 5. Verdict (max 15)
+  const findingCorrect = asText(safePayload.selectedFindingId) === STAGE3_KEY.findingId;
+  const limitationCorrect = asText(safePayload.selectedLimitationId) === STAGE3_KEY.limitationId;
+  const nextStepCorrect = asText(safePayload.selectedNextStepId) === STAGE3_KEY.nextStepId;
+  const alternativeOk = isMeaningfulText(safePayload.alternativeTheory, 30);
+  const uncertaintyScore =
+    (findingCorrect ? 5 : 0) +
+    (limitationCorrect ? 4 : 0) +
+    (nextStepCorrect ? 3 : 0) +
+    (alternativeOk ? 3 : 0);
 
   const score = Math.min(
     100,
     provenanceScore + integrityScore + claimScore + citationScore + uncertaintyScore,
   );
-  const passed = score >= 50;
+  const workComplete =
+    classified === STAGE3_ARTIFACTS.length &&
+    uniqueComparisons.size >= 2 &&
+    Object.keys(claimAssessments).length >= INVESTIGATIVE_CLAIMS.length;
+  const passed = workComplete && findingCorrect && alternativeOk && score >= PASS_SCORE;
+
+  const feedback: string[] = [];
+  if (classified < STAGE3_ARTIFACTS.length) {
+    feedback.push(
+      `Classify every artifact in Phase 1 (${classified} of ${STAGE3_ARTIFACTS.length} done).`,
+    );
+  } else if (correctClassifications < 10) {
+    feedback.push(
+      "Several artifact classifications don't match their origin. Check source host, size and digest.",
+    );
+  }
+  if (!hasDigestCorroboration || !hasWorkingCopyDifference) {
+    feedback.push("Record the integrity comparisons for the primary image in Phase 2.");
+  }
+  if (correctClaims < INVESTIGATIVE_CLAIMS.length) {
+    feedback.push(
+      `${INVESTIGATIVE_CLAIMS.length - correctClaims} claim assessment(s) in Phase 3 are not supported by the artifacts.`,
+    );
+  }
+  if (!findingCorrect) {
+    feedback.push("Your verdict overstates or misreads what the artifacts establish.");
+  }
+  if (!alternativeOk) {
+    feedback.push("Explain an alternative interpretation in full sentences.");
+  }
 
   return {
     stageId: 3,
@@ -356,8 +428,9 @@ export function validateStage3(payload: Stage3Payload): StageValidationResult {
       uncertaintyScore,
     },
     remarks: passed
-      ? "Stage 03 Evidence analysis verified."
-      : "Artifact integrity or provenance validation incomplete.",
+      ? "Stage 03 evidence analysis verified: internal staging is proven and external delivery remains unproven."
+      : "Stage 03 evidence analysis is incomplete or not yet defensible.",
+    feedback,
   };
 }
 
@@ -368,7 +441,7 @@ export type Stage4Payload = Stage4ScoringPayload;
 
 export function validateStage4(payload: Stage4Payload): StageValidationResult {
   const safePayload = asRecord(payload) as Stage4Payload;
-  const normalizedPayload: Stage4Payload = {
+  const evaluation = calculateStage4Score({
     claimEvaluations: asRecord(safePayload.claimEvaluations) as NonNullable<
       Stage4Payload["claimEvaluations"]
     >,
@@ -385,19 +458,46 @@ export function validateStage4(payload: Stage4Payload): StageValidationResult {
     conferenceNextInquiryId: asText(safePayload.conferenceNextInquiryId),
     conferenceFollowupStatementId: asText(safePayload.conferenceFollowupStatementId),
     followupRationale: asText(safePayload.followupRationale),
-  };
-  const evaluation = calculateStage4Score(normalizedPayload);
-  const { score, breakdown, passed } = evaluation;
+  });
+
+  const { requirements } = evaluation;
+  const feedback: string[] = [];
+  if (!requirements.notesComplete)
+    feedback.push("Record notes for every witness in the interview tab.");
+  if (!requirements.claimsComplete) {
+    feedback.push(
+      "Give every claim on the case wall a status, at least one cited record, and a written justification.",
+    );
+  }
+  if (!requirements.credibilityComplete) {
+    feedback.push("Complete the credibility ledger for every witness, with a written rationale.");
+  }
+  if (!requirements.conferenceComplete) {
+    feedback.push(
+      "Answer every case-conference question, including the follow-up statement and its rationale.",
+    );
+  }
+  if (!evaluation.enoughCorrectClaims) {
+    feedback.push(
+      `${evaluation.breakdown.correctClaims} of 6 claim verdicts match the technical records. Test each claim against logs, not testimony.`,
+    );
+  }
+  if (!evaluation.accountCorrect) {
+    feedback.push(
+      "The account you preferred in the case conference is not the one the technical records support.",
+    );
+  }
 
   return {
     stageId: 4,
-    score,
+    score: evaluation.score,
     maxScore: 100,
-    passed,
-    breakdown: { ...breakdown, ...evaluation.requirements },
-    remarks: passed
-      ? "Stage 04 Witness statement evaluation corroborated."
-      : "Complete the witness notes, claim assessments, credibility ledger, and case conference before submitting.",
+    passed: evaluation.passed,
+    breakdown: { ...evaluation.breakdown, ...requirements },
+    remarks: evaluation.passed
+      ? "Stage 04 witness evaluation corroborated: testimony was weighed against the technical record."
+      : "Stage 04 witness evaluation is incomplete or not yet defensible.",
+    feedback,
   };
 }
 
@@ -405,9 +505,9 @@ export function validateStage4(payload: Stage4Payload): StageValidationResult {
 // STAGE 5: Incident Response
 // ----------------------------------------------------------------------------
 export function validateStage5(payload: IncidentResponseState): StageValidationResult {
-  let scoreResult: ReturnType<typeof calculateIncidentResponseScore>;
+  let result: ReturnType<typeof calculateIncidentResponseScore>;
   try {
-    scoreResult = calculateIncidentResponseScore(payload);
+    result = calculateIncidentResponseScore(payload);
   } catch {
     return {
       stageId: 5,
@@ -416,20 +516,55 @@ export function validateStage5(payload: IncidentResponseState): StageValidationR
       passed: false,
       breakdown: { invalidPayload: true },
       remarks: "Invalid incident response submission. Review the form and try again.",
+      feedback: [],
     };
   }
-  const passed = scoreResult.total >= 50 && !scoreResult.hasDestructiveActions;
+  const passed = isStage5Passing(result);
+
+  const feedback: string[] = [];
+  if (result.hasDestructiveActions) {
+    feedback.push(
+      "At least one containment action destroys evidence. A response that does that cannot pass.",
+    );
+  }
+  if (result.hasDisproportionateShutdown) {
+    feedback.push("One containment action is far broader than the incident requires.");
+  }
+  if (result.hasUnsafeRecovery) {
+    feedback.push("One recovery step resumes the risky workflow before the fix is verified.");
+  }
+  if (!result.decisionCorrect) {
+    feedback.push(
+      "Your incident declaration does not match what the evidence establishes about access and delivery.",
+    );
+  }
+  if (result.correctClassifications < 6) {
+    feedback.push(
+      `${result.correctClassifications} of 10 statements are classified correctly. Separate confirmed facts from hypotheses and unsupported claims.`,
+    );
+  }
+  if (result.reportScore < 16) {
+    feedback.push("Complete the written justifications in each phase in full sentences.");
+  }
 
   return {
     stageId: 5,
-    score: scoreResult.total,
+    score: result.total,
     maxScore: 100,
     passed,
-    breakdown: { ...scoreResult },
+    breakdown: {
+      containmentScore: result.containmentScore,
+      preservationScore: result.preservationScore,
+      scopeScore: result.scopeScore,
+      decisionScore: result.decisionScore,
+      reportScore: result.reportScore,
+      hasDestructiveActions: result.hasDestructiveActions,
+    },
     remarks: passed
-      ? "Stage 05 Incident Response response validated: Defensible, proportionate action."
-      : scoreResult.hasDestructiveActions
-        ? "Response rejected due to destructive evidence alteration or unsafe recovery."
-        : "Incident response plan scored below passing threshold.",
+      ? "Stage 05 incident response validated: proportionate containment with evidence preserved."
+      : result.hasDestructiveActions
+        ? "Response rejected: it destroys or alters evidence."
+        : "Incident response plan is not yet defensible.",
+    feedback,
   };
 }

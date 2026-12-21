@@ -28,6 +28,7 @@ export type SubmitStageResponse = {
   passed: boolean;
   remarks: string;
   breakdown: Record<string, SerializableValue>;
+  feedback: string[];
   persistedToSupabase: boolean;
   totalScore?: number;
   completedStages?: number[];
@@ -105,15 +106,20 @@ export async function executeStageSubmission(data: SubmitStageInput): Promise<Su
         existingCompleted,
         Number(progress?.total_score) || 0,
       );
+      // Only passed stages earn leaderboard points; keep the best passing score.
       const prevScore = existingScores[String(stageId)] || 0;
-      const updatedStageScore = Math.max(prevScore, result.score);
-      const updatedScores = { ...existingScores, [String(stageId)]: updatedStageScore };
+      const updatedScores = result.passed
+        ? { ...existingScores, [String(stageId)]: Math.max(prevScore, result.score) }
+        : existingScores;
 
       const updatedCompleted = result.passed
         ? getCompletedStagePrefix([...existingCompleted, stageId as StageId])
         : existingCompleted;
 
-      const updatedTotal = Object.values(updatedScores).reduce((acc, s) => acc + s, 0);
+      const updatedTotal = updatedCompleted.reduce(
+        (acc, completedStage) => acc + (updatedScores[String(completedStage)] || 0),
+        0,
+      );
       const isCaseConcluded = updatedCompleted.length >= 5;
 
       const { error: saveProgressError } = await admin
@@ -147,6 +153,7 @@ export async function executeStageSubmission(data: SubmitStageInput): Promise<Su
     passed: result.passed,
     remarks: submissionError || result.remarks,
     breakdown: result.breakdown,
+    feedback: result.feedback,
     persistedToSupabase,
     totalScore,
     completedStages,
@@ -160,21 +167,28 @@ export async function fetchLeaderboard() {
     return {
       connected: false,
       entries: [],
-      message: "Supabase not connected. Live leaderboard requires database configuration.",
+      message:
+        "The live leaderboard is not available right now. Your progress is kept on this device.",
     };
   }
 
   try {
     const { data, error } = await admin.from("leaderboard_view").select("*").limit(50);
     if (error) {
-      return { connected: false, entries: [], message: error.message };
+      console.error("Leaderboard query failed:", error.message);
+      return {
+        connected: false,
+        entries: [],
+        message: "The live leaderboard could not be loaded. Please try again shortly.",
+      };
     }
     return { connected: true, entries: data || [], message: "Live leaderboard synchronized." };
   } catch (err) {
+    console.error("Leaderboard query failed:", err);
     return {
       connected: false,
       entries: [],
-      message: err instanceof Error ? err.message : "Error fetching leaderboard",
+      message: "The live leaderboard could not be loaded. Please try again shortly.",
     };
   }
 }

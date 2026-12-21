@@ -1,21 +1,17 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isPlaceholderValue, normalizeSupabaseUrl } from "../lib/supabase-url";
 
-// Service role / secret key must NEVER be exposed to frontend or prefixed with VITE_
-const supabaseUrl =
-  process.env["SUPABASE_URL"] ||
-  process.env["VITE_SUPABASE_URL"] ||
-  "https://iqhskbtavksjxrvyyriz.supabase.co";
+// The secret / service-role key must NEVER be exposed to the browser or prefixed with VITE_.
+const supabaseUrl = normalizeSupabaseUrl(
+  process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"],
+);
 
-// Supports modern secret key (sb_secret_...) with backward compatibility for legacy service_role key
+// Modern secret key (sb_secret_...) or the legacy service_role key.
 const supabaseSecretKey =
   process.env["SUPABASE_SECRET_KEY"] || process.env["SUPABASE_SERVICE_ROLE_KEY"] || "";
 
 const isSecretKeyConfigured = Boolean(
-  supabaseUrl &&
-  supabaseSecretKey &&
-  supabaseSecretKey !== "your-supabase-service-role-key-placeholder" &&
-  supabaseSecretKey !== "your-supabase-secret-key-placeholder" &&
-  !supabaseSecretKey.includes("placeholder"),
+  supabaseUrl && !isPlaceholderValue(supabaseUrl) && !isPlaceholderValue(supabaseSecretKey),
 );
 
 let adminClient: SupabaseClient | null = null;

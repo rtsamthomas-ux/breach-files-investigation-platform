@@ -7,9 +7,10 @@ import {
   SAFE_RECOVERY_STEPS,
   FACT_HYPOTHESIS_ITEMS,
   RESPONSE_DECISION_OPTIONS,
-  calculateIncidentResponseScore,
   type IncidentResponseState,
 } from "../lib/stage5-response";
+import { calculateIncidentResponseScore, isStage5Passing } from "../server/scoring/stage5";
+import { STAGE5_KEY } from "../server/answer-keys";
 import { IncidentResponse } from "../components/IncidentResponse";
 
 vi.mock("../api/submissions", () => ({
@@ -19,136 +20,76 @@ vi.mock("../api/submissions", () => ({
     score: 80,
     passed: true,
     remarks: "Response verified.",
+    feedback: [],
     breakdown: {},
     persistedToSupabase: false,
   }),
 }));
 
 describe("Stage 5 — Incident Response Data & Technical Bounds", () => {
-  it("provides at least 8 containment actions covering appropriate, disproportionate, and destructive categories", () => {
-    expect(CONTAINMENT_ACTIONS.length).toBeGreaterThanOrEqual(8);
-
-    const categories = new Set(CONTAINMENT_ACTIONS.map((a) => a.category));
-    expect(categories.has("appropriate")).toBe(true);
-    expect(categories.has("disproportionate")).toBe(true);
-    expect(categories.has("destructive")).toBe(true);
-
+  it("provides containment actions without exposing their categories", () => {
+    expect(CONTAINMENT_ACTIONS.length).toBe(8);
     for (const action of CONTAINMENT_ACTIONS) {
       expect(action.id).toMatch(/^ACT-\d{2}$/);
       expect(action.title.length).toBeGreaterThan(10);
       expect(action.description.length).toBeGreaterThan(20);
-      expect(action.riskAssessment.length).toBeGreaterThan(15);
-      expect(action.forensicImpact.length).toBeGreaterThan(15);
+      expect(action).not.toHaveProperty("category");
+      expect(action).not.toHaveProperty("recommendedPriority");
     }
-
-    // Verify destructive actions are flagged inappropriate
-    const destructive = CONTAINMENT_ACTIONS.filter((a) => a.category === "destructive");
-    expect(destructive.length).toBeGreaterThanOrEqual(2);
-    for (const d of destructive) {
-      expect(d.recommendedPriority).toBe("inappropriate");
-    }
-
-    // Disproportionate company-wide shutdown
-    const disprop = CONTAINMENT_ACTIONS.find((a) => a.id === "ACT-06")!;
-    expect(disprop.category).toBe("disproportionate");
-    expect(disprop.recommendedPriority).toBe("inappropriate");
+    const keyed = [
+      ...STAGE5_KEY.appropriateActionIds,
+      ...STAGE5_KEY.disproportionateActionIds,
+      ...STAGE5_KEY.destructiveActionIds,
+    ];
+    expect(new Set(keyed)).toEqual(new Set(CONTAINMENT_ACTIONS.map((action) => action.id)));
   });
 
-  it("provides 10 preservation sources with distinct priority tiers", () => {
+  it("provides 10 preservation sources whose tiers are kept on the server", () => {
     expect(PRESERVATION_SOURCES.length).toBe(10);
-
-    const critical = PRESERVATION_SOURCES.filter((s) => s.category === "critical");
-    const high = PRESERVATION_SOURCES.filter((s) => s.category === "high");
-    const distractor = PRESERVATION_SOURCES.filter((s) => s.category === "distractor");
-
-    expect(critical.length).toBe(4);
-    expect(high.length).toBe(3);
-    expect(distractor.length).toBe(3);
-
     for (const src of PRESERVATION_SOURCES) {
       expect(src.id).toMatch(/^SRC-\d{2}$/);
       expect(src.sourceName.length).toBeGreaterThan(5);
-      expect(src.system.length).toBeGreaterThan(5);
-      expect(src.description.length).toBeGreaterThan(20);
-      expect(src.acquisitionMethod.length).toBeGreaterThan(15);
+      expect(src).not.toHaveProperty("category");
+      expect(src).not.toHaveProperty("recommendedPriority");
     }
-
-    // Critical sources have priority 1
-    for (const c of critical) {
-      expect(c.recommendedPriority).toBe(1);
-    }
-    // Distractor sources have priority 4
-    for (const d of distractor) {
-      expect(d.recommendedPriority).toBe(4);
-    }
+    expect(STAGE5_KEY.criticalSourceIds.length).toBe(4);
+    expect(STAGE5_KEY.highSourceIds.length).toBe(3);
+    expect(STAGE5_KEY.distractorSourceIds.length).toBe(3);
   });
 
-  it("defines 6 blast-radius scope questions and 6 recovery steps", () => {
+  it("defines 6 scope questions and 6 recovery steps with one unsafe step", () => {
     expect(SCOPE_QUESTIONS.length).toBe(6);
     for (const q of SCOPE_QUESTIONS) {
       expect(q.id).toMatch(/^SCP-\d{2}$/);
-      expect(q.topic.length).toBeGreaterThan(5);
       expect(q.question.length).toBeGreaterThan(15);
-      expect(q.guidance.length).toBeGreaterThan(20);
-      expect(q.keyConcerns.length).toBeGreaterThanOrEqual(2);
     }
-
     expect(SAFE_RECOVERY_STEPS.length).toBe(6);
-    const recommended = SAFE_RECOVERY_STEPS.filter((s) => s.recommended);
-    const dangerous = SAFE_RECOVERY_STEPS.filter((s) => !s.recommended);
-
-    expect(recommended.length).toBe(5);
-    expect(dangerous.length).toBe(1);
-    expect(dangerous[0]!.id).toBe("REC-06"); // Re-enabling cron unverified
+    for (const step of SAFE_RECOVERY_STEPS) expect(step).not.toHaveProperty("recommended");
+    expect(STAGE5_KEY.unsafeRecoveryStepIds).toEqual(["REC-06"]);
   });
 
-  it("classifies facts vs hypotheses objectively without overclaiming external exfiltration", () => {
+  it("keeps fact and hypothesis categories on the server", () => {
     expect(FACT_HYPOTHESIS_ITEMS.length).toBe(10);
-
-    const facts = FACT_HYPOTHESIS_ITEMS.filter((i) => i.correctCategory === "confirmed_fact");
-    const hypotheses = FACT_HYPOTHESIS_ITEMS.filter(
-      (i) => i.correctCategory === "reasonable_hypothesis",
-    );
-    const unresolved = FACT_HYPOTHESIS_ITEMS.filter(
-      (i) => i.correctCategory === "unresolved_question",
-    );
-    const unsupported = FACT_HYPOTHESIS_ITEMS.filter(
-      (i) => i.correctCategory === "unsupported_claim",
-    );
-
-    expect(facts.length).toBe(3);
-    expect(hypotheses.length).toBe(2);
-    expect(unresolved.length).toBe(2);
-    expect(unsupported.length).toBe(3);
-
-    // External exfiltration is NOT a confirmed fact
-    const exfilStatement = FACT_HYPOTHESIS_ITEMS.find((i) => i.id === "FH-08")!;
-    expect(exfilStatement.correctCategory).toBe("unsupported_claim");
-
-    const thirdPartyReceipt = FACT_HYPOTHESIS_ITEMS.find((i) => i.id === "FH-06")!;
-    expect(thirdPartyReceipt.correctCategory).toBe("unresolved_question");
-
-    // Intent is unverified
-    const intentStatement = FACT_HYPOTHESIS_ITEMS.find((i) => i.id === "FH-07")!;
-    expect(intentStatement.correctCategory).toBe("unresolved_question");
+    for (const item of FACT_HYPOTHESIS_ITEMS) {
+      expect(item).not.toHaveProperty("correctCategory");
+      expect(STAGE5_KEY.factCategories).toHaveProperty(item.id);
+    }
+    expect(STAGE5_KEY.factCategories["FH-08"]).toBe("unsupported_claim");
+    expect(STAGE5_KEY.factCategories["FH-07"]).toBe("unresolved_question");
   });
 
-  it("designates proportionate response as optimal and flags exfiltration disclosure as overreactive", () => {
-    expect(RESPONSE_DECISION_OPTIONS.length).toBe(3);
-
-    const optimal = RESPONSE_DECISION_OPTIONS.find((o) => o.isOptimal)!;
-    expect(optimal).toBeDefined();
-    expect(optimal.id).toBe("DEC-OPT-01");
-    expect(optimal.verdict).toBe("proportionate");
-    expect(optimal.label).toContain("Investigate Potential Egress as Unconfirmed");
-
-    const overreactive = RESPONSE_DECISION_OPTIONS.find((o) => o.id === "DEC-OPT-02")!;
-    expect(overreactive.verdict).toBe("overreactive");
-    expect(overreactive.isOptimal).toBe(false);
-
-    const negligent = RESPONSE_DECISION_OPTIONS.find((o) => o.id === "DEC-OPT-03")!;
-    expect(negligent.verdict).toBe("negligent");
-    expect(negligent.isOptimal).toBe(false);
+  it("offers three decisions with the proportionate one held by the server key", () => {
+    expect(RESPONSE_DECISION_OPTIONS.map((option) => option.id)).toEqual([
+      "DEC-OPT-A",
+      "DEC-OPT-B",
+      "DEC-OPT-C",
+    ]);
+    const correct = RESPONSE_DECISION_OPTIONS.find((o) => o.id === STAGE5_KEY.decisionId)!;
+    expect(correct.label).toContain("Investigate Potential Egress as Unconfirmed");
+    for (const option of RESPONSE_DECISION_OPTIONS) {
+      expect(option).not.toHaveProperty("isOptimal");
+      expect(option).not.toHaveProperty("verdict");
+    }
   });
 });
 
@@ -197,7 +138,7 @@ describe("Stage 5 — Deterministic Scoring Engine", () => {
         "Restricted whitelist configuration deployed to staging VPC with canary monitoring prior to production cron.",
     },
     phase4: {
-      decisionId: "DEC-OPT-01",
+      decisionId: "DEC-OPT-B",
       classifications: {
         "FH-01": "confirmed_fact",
         "FH-02": "confirmed_fact",
@@ -229,6 +170,17 @@ describe("Stage 5 — Deterministic Scoring Engine", () => {
     expect(score.hasDisproportionateShutdown).toBe(false);
     expect(score.hasUnsafeRecovery).toBe(false);
     expect(score.declaredPrematureBreach).toBe(false);
+    expect(isStage5Passing(score)).toBe(true);
+  });
+
+  it("gives no written-report credit for filler text", () => {
+    const filler = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const score = calculateIncidentResponseScore({
+      ...perfectState,
+      phase1: { ...perfectState.phase1, justification: filler },
+      phase4: { ...perfectState.phase4, decisionRationale: filler, nextInvestigationSteps: filler },
+    });
+    expect(score.reportScore).toBe(8);
   });
 
   it("penalizes destructive containment actions and flags evidence spoliation", () => {
@@ -245,6 +197,7 @@ describe("Stage 5 — Deterministic Scoring Engine", () => {
     // ACT-01 = +4, ACT-07 = -10, ACT-08 = -10 => 0 (clamped)
     expect(score.containmentScore).toBe(0);
     expect(score.total).toBe(80);
+    expect(isStage5Passing(score)).toBe(false);
   });
 
   it("penalizes disproportionate company-wide shutdown", () => {
@@ -282,140 +235,123 @@ describe("Stage 5 — Deterministic Scoring Engine", () => {
       ...perfectState,
       phase4: {
         ...perfectState.phase4,
-        decisionId: "DEC-OPT-02", // False external theft claim
+        decisionId: "DEC-OPT-A", // False external theft claim
       },
     };
 
     const score = calculateIncidentResponseScore(stateWithPrematureBreach);
     expect(score.declaredPrematureBreach).toBe(true);
     expect(score.decisionScore).toBe(10); // Misses optimal decision +10 pts
+    expect(isStage5Passing(score)).toBe(false);
   });
 });
 
 describe("Stage 5 — IncidentResponse UI & Interaction", () => {
-  it("renders Phase 1 and enforces validation before advancing", () => {
-    const onComplete = vi.fn();
-    render(<IncidentResponse done={false} onComplete={onComplete} />);
+  const fillPhase1 = () => {
+    fireEvent.click(screen.getByText(CONTAINMENT_ACTIONS[0]!.title));
+    fireEvent.click(screen.getByText(CONTAINMENT_ACTIONS[1]!.title));
+    fireEvent.change(
+      screen.getByPlaceholderText(
+        /Explain why your selected containment actions protect the environment/i,
+      ),
+      { target: { value: "Targeted suspension of the export job and narrower IAM scope." } },
+    );
+  };
 
-    // Header check
+  it("starts empty and enforces phase 1 requirements before advancing", () => {
+    render(<IncidentResponse done={false} onComplete={vi.fn()} onContinue={vi.fn()} />);
+
     expect(screen.getByText("THE GLASSHOUSE RESPONSE WORKSPACE")).toBeInTheDocument();
     expect(screen.getByText("PHASE 01 — IMMEDIATE CONTAINMENT")).toBeInTheDocument();
+    expect(
+      screen.getByText((_, element) => element?.textContent === "Selected: 0 actions"),
+    ).toBeInTheDocument();
 
-    const proceedButton = screen.getByRole("button", {
-      name: /PROCEED TO EVIDENCE PRESERVATION/i,
-    });
-    // Initially justification is empty so button is disabled
-    expect(proceedButton).toBeDisabled();
-
-    // Type sufficient justification
-    const textarea = screen.getByPlaceholderText(
-      /Explain why your selected containment actions protect the environment/i,
-    );
-    fireEvent.change(textarea, {
-      target: {
-        value: "Targeted suspension of ExportBridge cron and wildcard IAM scoping.",
-      },
-    });
-
-    // Button should now be enabled
-    expect(proceedButton).not.toBeDisabled();
+    const proceed = screen.getByRole("button", { name: /PROCEED TO EVIDENCE PRESERVATION/i });
+    expect(proceed).toBeDisabled();
+    fillPhase1();
+    expect(proceed).not.toBeDisabled();
   });
 
-  it("navigates through phases and retains user responses across transitions", async () => {
+  it("walks through every phase, submits to the server and keeps answers when going back", async () => {
     const onComplete = vi.fn();
-    render(<IncidentResponse done={false} onComplete={onComplete} />);
+    render(<IncidentResponse done={false} onComplete={onComplete} onContinue={vi.fn()} />);
 
-    // --- Phase 1 ---
-    const p1Textarea = screen.getByPlaceholderText(
-      /Explain why your selected containment actions protect the environment/i,
-    );
-    fireEvent.change(p1Textarea, {
-      target: { value: "Carefully calibrated containment preventing job execution." },
-    });
+    fillPhase1();
     fireEvent.click(screen.getByRole("button", { name: /PROCEED TO EVIDENCE PRESERVATION/i }));
 
-    // --- Phase 2 ---
     expect(screen.getByText("PHASE 02 — EVIDENCE PRESERVATION")).toBeInTheDocument();
-    const p2Textarea = screen.getByPlaceholderText(/Record timestamping, write-blocking/i);
-    fireEvent.change(p2Textarea, {
-      target: { value: "Full SHA-256 cryptographic verification of vault storage and auth logs." },
+    for (const source of PRESERVATION_SOURCES.slice(0, 4)) {
+      fireEvent.click(screen.getByText(source.sourceName));
+    }
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Lead IR Investigator/i), {
+      target: { value: "Lead investigator" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Record timestamping, write-blocking/i), {
+      target: { value: "Full SHA-256 verification of vault storage and auth logs." },
     });
     fireEvent.click(screen.getByRole("button", { name: /PROCEED TO SCOPE & RECOVERY/i }));
 
-    // --- Phase 3 ---
     expect(screen.getByText("PHASE 03 — SCOPE & RECOVERY")).toBeInTheDocument();
-    const p3Textarea = screen.getByPlaceholderText(/Outline the staged re-enablement plan/i);
-    fireEvent.change(p3Textarea, {
-      target: { value: "Enforce explicit path whitelist and canary monitoring before production." },
+    const scopeInputs = screen.getAllByPlaceholderText(/Detail specific scoping steps/i);
+    scopeInputs.slice(0, 4).forEach((input, index) => {
+      fireEvent.change(input, { target: { value: `Audit access logs for scope item ${index}` } });
+    });
+    fireEvent.click(screen.getByText(SAFE_RECOVERY_STEPS[0]!.title));
+    fireEvent.click(screen.getByText(SAFE_RECOVERY_STEPS[1]!.title));
+    fireEvent.change(screen.getByPlaceholderText(/Outline the staged re-enablement plan/i), {
+      target: { value: "Explicit path allow list and canary monitoring before production." },
     });
     fireEvent.click(screen.getByRole("button", { name: /PROCEED TO RESPONSE DECISION/i }));
 
-    // --- Phase 4 ---
     expect(screen.getByText("PHASE 04 — RESPONSE DECISION")).toBeInTheDocument();
-
-    // Classify at least 8 items
+    fireEvent.click(screen.getByText(RESPONSE_DECISION_OPTIONS[1]!.label));
     const factButtons = screen.getAllByRole("button", { name: /^Fact$/i });
-    for (let i = 0; i < 8; i++) {
-      fireEvent.click(factButtons[i]!);
-    }
-
-    const p4Decision = screen.getByPlaceholderText(
-      /Explain why declaring external breach is premature/i,
+    for (let i = 0; i < 8; i++) fireEvent.click(factButtons[i]!);
+    fireEvent.change(
+      screen.getByPlaceholderText(/Explain why declaring external breach is premature/i),
+      {
+        target: { value: "Internal staging established; no egress flow corroboration." },
+      },
     );
-    fireEvent.change(p4Decision, {
-      target: { value: "Internal staging established; zero egress flow corroboration." },
-    });
-    const p4Steps = screen.getByPlaceholderText(/Specify external partner log requests/i);
-    fireEvent.change(p4Steps, {
+    fireEvent.change(screen.getByPlaceholderText(/Specify external partner log requests/i), {
       target: { value: "Request partner SFTP transmission logs." },
     });
-
-    // Submit response from Phase 4 directly to completion
     fireEvent.click(
       screen.getByRole("button", { name: /COMPLETE INVESTIGATION & SUBMIT RESPONSE/i }),
     );
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
-
-    // --- Completion Screen ---
-    expect(screen.getByText(/INCIDENT RESPONSE SCORE BREAKDOWN/i)).toBeInTheDocument();
     expect(screen.getByText(/THE GLASSHOUSE INCIDENT — RESPONSE COMPLETE/i)).toBeInTheDocument();
-    expect(screen.getByText(/REF: IR-2026-BF007-FINAL/i)).toBeInTheDocument();
-    expect(screen.getByText(/CASE 07 INVESTIGATION & RESPONSE COMPLETE/i)).toBeInTheDocument();
+    expect(screen.getByText(/STAGE 05 PASSED/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /VIEW THE LEADERBOARD/i })).toBeInTheDocument();
 
-    // Verify navigating backwards preserves inputs
     fireEvent.click(screen.getByRole("button", { name: /BACK TO DECISION/i }));
     expect(screen.getByText("PHASE 04 — RESPONSE DECISION")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Request partner SFTP transmission logs.")).toBeInTheDocument();
   });
 
   it("does not show a fabricated report when completed response details are missing", () => {
-    const onComplete = vi.fn();
-    render(<IncidentResponse done={true} onComplete={onComplete} initialPhase={5} />);
-
-    expect(
-      screen.getByText(/report is hidden to avoid showing an inaccurate score/i),
-    ).toBeInTheDocument();
+    render(
+      <IncidentResponse done={true} onComplete={vi.fn()} onContinue={vi.fn()} initialPhase={5} />,
+    );
+    expect(screen.getByText(/report is not shown again here/i)).toBeInTheDocument();
     expect(
       screen.queryByText(/THE GLASSHOUSE INCIDENT — RESPONSE COMPLETE/i),
     ).not.toBeInTheDocument();
   });
 
   it("handles reset stage confirmation workflow", () => {
-    const onComplete = vi.fn();
-    render(<IncidentResponse done={false} onComplete={onComplete} />);
+    render(<IncidentResponse done={false} onComplete={vi.fn()} onContinue={vi.fn()} />);
+    fillPhase1();
 
     fireEvent.click(screen.getByRole("button", { name: /RESET STAGE/i }));
     expect(screen.getByText("Confirm Stage 5 Reset")).toBeInTheDocument();
-
-    // Cancel reset
     fireEvent.click(screen.getByRole("button", { name: /CANCEL/i }));
     expect(screen.queryByText("Confirm Stage 5 Reset")).not.toBeInTheDocument();
 
-    // Trigger reset and confirm
     fireEvent.click(screen.getByRole("button", { name: /RESET STAGE/i }));
     fireEvent.click(screen.getByRole("button", { name: /CONFIRM RESET/i }));
-
     expect(screen.queryByText("Confirm Stage 5 Reset")).not.toBeInTheDocument();
     expect(
       screen.getByText((_, element) => element?.textContent === "Selected: 0 actions"),

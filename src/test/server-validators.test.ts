@@ -8,6 +8,19 @@ import {
 } from "../server/stage-validators";
 import { INITIAL_RESPONSE_STATE } from "../lib/stage5-response";
 import { STAGE3_ARTIFACTS } from "../lib/stage3-evidence";
+import { STAGE2_KEY, STAGE3_KEY, STAGE4_KEY } from "../server/answer-keys";
+import { isMeaningfulText } from "../server/text-quality";
+import { normalizeSupabaseUrl } from "../lib/supabase-url";
+
+const STAGE1_STRONG = {
+  finding: "Access and staging are supported; external delivery is unconfirmed.",
+  evidenceIds: "SCH-01, AUTH-05, DOC-06, EXP-09, NET-10",
+  alternative: "A scheduled batch job could have staged the package without any external egress.",
+  nextEvidence:
+    "Request partner SFTP logs and full border firewall packet captures for the window.",
+  reasoning:
+    "DOC-06 shows the roadmap was read and EXP-09 shows it was staged internally, but NET-10 shows no external flow that matches the package.",
+};
 
 describe("Authoritative Server-side Stage Validators", () => {
   describe("Stage 1 - Network Investigation", () => {
@@ -18,18 +31,43 @@ describe("Authoritative Server-side Stage Validators", () => {
     });
 
     it("awards full points and passes a robust evidence-backed finding", () => {
-      const result = validateStage1({
-        finding: "Access and staging are supported; external delivery is unconfirmed.",
-        evidenceIds: "SCH-01, AUTH-05, DOC-06, EXP-09",
-        alternative: "Decoy traffic or scheduled batch job without external egress.",
-        nextEvidence: "Request partner B2B SFTP logs and border firewall PCAP records.",
-        reasoning:
-          "Internal storage document read was successful and package was staged internally, but no external flow matches.",
-      });
-
+      const result = validateStage1(STAGE1_STRONG);
       expect(result.score).toBe(100);
       expect(result.passed).toBe(true);
-      expect(result.breakdown["avoidsOverclaim"]).toBe(true);
+      expect(result.feedback).toEqual([]);
+    });
+
+    it("fails a report with the wrong conclusion even when everything else is strong", () => {
+      const result = validateStage1({
+        ...STAGE1_STRONG,
+        finding:
+          "External exfiltration is confirmed: the outbound connection carried the staged package.",
+      });
+      expect(result.passed).toBe(false);
+      expect(result.score).toBe(70);
+    });
+
+    it("gives no written credit and no pass for filler text", () => {
+      const filler = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+      const result = validateStage1({
+        ...STAGE1_STRONG,
+        alternative: filler,
+        nextEvidence: filler,
+        reasoning: filler,
+      });
+      expect(result.breakdown["writtenScore"]).toBe(0);
+      expect(result.passed).toBe(false);
+    });
+
+    it("gives no credit for made-up record IDs", () => {
+      const result = validateStage1({ ...STAGE1_STRONG, evidenceIds: "FAKE-01, FAKE-02" });
+      expect(result.breakdown["evidenceScore"]).toBe(0);
+      expect(result.passed).toBe(false);
+    });
+
+    it("does not reveal which IDs matched the answer key", () => {
+      const result = validateStage1(STAGE1_STRONG);
+      expect(JSON.stringify(result.breakdown)).not.toContain("DOC-06");
     });
 
     it("does not award extra evidence points for duplicate IDs", () => {
@@ -47,20 +85,37 @@ describe("Authoritative Server-side Stage Validators", () => {
   });
 
   describe("Stage 2 - Access Investigation", () => {
-    it("penalizes distractions and rewards key supported access records", () => {
-      const cleanResult = validateStage2({
-        finding:
-          "svc-exportbridge accessed the roadmap via a legitimate automated STS token and overprivileged inherited permissions triggered by Config v17; external delivery and human motive remain unestablished.",
-        evidenceIds: ["IAM-POL-201", "CFG-AUD-202", "ACL-CHK-206", "STS-ISS-208", "AUTH-EVAL-212"],
-        timelineIds: ["IAM-POL-201", "CFG-AUD-202", "STS-ISS-208", "AUTH-EVAL-212", "OBJ-RET-213"],
-        establishedVsUnknown:
-          "Machine auth was legitimate; human motive and post-staging transmission remain unproven.",
-        alternative: "Configuration change oversight during routine quarterly updates.",
-        nextEvidence: "GitLab commit review telemetry and SEC-5519 ticket logs.",
-      });
+    const stage2Strong = {
+      finding: STAGE2_KEY.finding,
+      evidenceIds: STAGE2_KEY.keyIds.slice(0, 6),
+      timelineIds: [...STAGE2_KEY.preAccessIds, ...STAGE2_KEY.executionIds],
+      establishedVsUnknown:
+        "Machine authentication was legitimate; human motive and any transmission after staging remain unproven.",
+      alternative:
+        "An oversight during a routine quarterly configuration update widened the export scope.",
+      nextEvidence:
+        "Review the merge request discussion and the SEC-5519 ticket history for approvals.",
+      reasoning:
+        "The service identity received a valid token, the policy evaluation permitted the read because the v17 regex widened scope, and the job then retrieved the object.",
+    };
 
-      expect(cleanResult.score).toBeGreaterThanOrEqual(75);
-      expect(cleanResult.passed).toBe(true);
+    it("passes a strong, evidence-backed access finding", () => {
+      const result = validateStage2(stage2Strong);
+      expect(result.score).toBeGreaterThanOrEqual(75);
+      expect(result.passed).toBe(true);
+    });
+
+    it("fails when the finding is not the supported one", () => {
+      const result = validateStage2({
+        ...stage2Strong,
+        finding: "A human operator stole the roadmap using stolen credentials.",
+      });
+      expect(result.passed).toBe(false);
+    });
+
+    it("fails when reasoning is missing", () => {
+      const result = validateStage2({ ...stage2Strong, reasoning: "" });
+      expect(result.passed).toBe(false);
     });
 
     it("counts only distinct evidence and timeline IDs", () => {
@@ -83,13 +138,14 @@ describe("Authoritative Server-side Stage Validators", () => {
   });
 
   describe("Stage 3 - Evidence Analysis", () => {
-    it("correctly calculates provenance, hash integrity, and claims", () => {
+    it("passes a complete, correct evidence analysis", () => {
       const result = validateStage3({
-        selectedFindingId: "V-FIND-1",
-        selectedLimitationId: "V-LIM-1",
-        selectedNextStepId: "V-STEP-1",
+        classifications: { ...STAGE3_KEY.classifications },
+        selectedFindingId: STAGE3_KEY.findingId,
+        selectedLimitationId: STAGE3_KEY.limitationId,
+        selectedNextStepId: STAGE3_KEY.nextStepId,
         alternativeTheory:
-          "Analyst working copy hash diff caused by local pax headers, not tampering.",
+          "The working copy hash differs because local pax headers were added, not because of tampering.",
         claimAssessments: {
           "CLAIM-1": { status: "supported", citedArtifacts: ["ART-ACQ-301", "ART-EXP-302"] },
           "CLAIM-2": { status: "contradicted", citedArtifacts: ["ART-WRK-304"] },
@@ -97,13 +153,22 @@ describe("Authoritative Server-side Stage Validators", () => {
           "CLAIM-4": { status: "unresolved", citedArtifacts: ["ART-EGR-309", "ART-RES-313"] },
         },
         comparisonsLedger: [
-          { artifactA: "ART-ACQ-301", artifactB: "ART-EXP-302", relation: "identical" },
+          { artifactA: "ART-ACQ-301", artifactB: "ART-VER-307", relation: "corroborates" },
           { artifactA: "ART-ACQ-301", artifactB: "ART-WRK-304", relation: "altered_metadata" },
         ],
       });
 
-      expect(result.score).toBeGreaterThanOrEqual(50);
+      expect(result.score).toBeGreaterThanOrEqual(60);
       expect(result.passed).toBe(true);
+    });
+
+    it("does not pass when artifacts are left unclassified", () => {
+      const result = validateStage3({
+        selectedFindingId: STAGE3_KEY.findingId,
+        alternativeTheory:
+          "The working copy hash differs because local pax headers were added, not because of tampering.",
+      });
+      expect(result.passed).toBe(false);
     });
 
     it("does not award integrity points for duplicate or unknown artifact comparisons", () => {
@@ -224,10 +289,10 @@ describe("Authoritative Server-side Stage Validators", () => {
               "Operational details are supported; partner certificate claim is unverified.",
           },
         },
-        accountPreference: "CONF-ACC-1",
-        conferenceUnresolvedId: "CONF-UNRES-1",
-        conferenceExplainedId: "CONF-EXP-1",
-        conferenceNextInquiryId: "CONF-INQ-1",
+        accountPreference: STAGE4_KEY.accountId,
+        conferenceUnresolvedId: STAGE4_KEY.unresolvedId,
+        conferenceExplainedId: STAGE4_KEY.explainedId,
+        conferenceNextInquiryId: STAGE4_KEY.inquiryId,
         conferenceFollowupStatementId: "ST-MV-06",
         followupRationale:
           "Confirm whether the partner received the staged package and request their logs.",
@@ -251,7 +316,7 @@ describe("Authoritative Server-side Stage Validators", () => {
         },
       };
       const result = validateStage4(payload);
-      expect(result.breakdown["citationScore"]).toBe(0);
+      expect(result.breakdown["correlationScore"]).toBe(0);
       expect(result.passed).toBe(false);
     });
   });
@@ -293,20 +358,31 @@ describe("Authoritative Server-side Stage Validators", () => {
       const { executeStageSubmission } = await import("../server/submissions.server");
       const res = await executeStageSubmission({
         stageId: 1,
-        payload: {
-          finding: "Access and staging are supported; external delivery is unconfirmed.",
-          evidenceIds: "SCH-01, AUTH-05, DOC-06, EXP-09",
-          alternative: "Decoy traffic or scheduled batch job without external egress.",
-          nextEvidence: "Request partner B2B SFTP logs and border firewall PCAP records.",
-          reasoning:
-            "Internal storage document read was successful and package was staged internally, but no external flow matches.",
-        },
+        payload: STAGE1_STRONG,
       });
 
       expect(res.success).toBe(true);
       expect(res.score).toBe(100);
       expect(res.passed).toBe(true);
       expect(res.completedStages).toContain(1);
+    });
+  });
+
+  describe("Helpers", () => {
+    it("rejects filler and accepts real sentences", () => {
+      expect(isMeaningfulText("asdf asdf asdf asdf asdf asdf asdf", 20)).toBe(false);
+      expect(isMeaningfulText("xxxxxxxxxxxxxxxxxxxxxxxxxx", 20)).toBe(false);
+      expect(
+        isMeaningfulText("Request the partner transfer logs for the incident window.", 20),
+      ).toBe(true);
+    });
+
+    it("normalizes Supabase URLs copied from the REST section", () => {
+      expect(normalizeSupabaseUrl("https://abc.supabase.co/rest/v1/")).toBe(
+        "https://abc.supabase.co",
+      );
+      expect(normalizeSupabaseUrl(" https://abc.supabase.co/ ")).toBe("https://abc.supabase.co");
+      expect(normalizeSupabaseUrl(undefined)).toBe("");
     });
   });
 });

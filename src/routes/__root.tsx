@@ -80,12 +80,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "The Breach Files" },
       { name: "description", content: "Cyber-forensics investigation simulation." },
-      { name: "author", content: "Lovable" },
       { property: "og:title", content: "The Breach Files" },
       { property: "og:description", content: "Cyber-forensics investigation simulation." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
+      { name: "twitter:card", content: "summary" },
     ],
     links: [
       {

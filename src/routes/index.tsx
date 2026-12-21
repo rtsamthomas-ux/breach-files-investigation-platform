@@ -1,10 +1,17 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { describeSubmission } from "../lib/stage-result";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AccessInvestigation } from "../components/AccessInvestigation";
 import { EvidenceLab } from "../components/EvidenceLab";
 import { WitnessInvestigation } from "../components/WitnessInvestigation";
 import { IncidentResponse } from "../components/IncidentResponse";
 import { LeaderboardView } from "../components/LeaderboardView";
+import {
+  ContinueButton,
+  StageResultPanel,
+  type StageCompleteHandler,
+  type StageResult,
+} from "../components/StageResultPanel";
 import { AuthModal } from "../components/AuthModal";
 import { getSupabaseClient } from "../lib/supabase-client";
 import { submitStageServerFn } from "../api/submissions";
@@ -56,9 +63,13 @@ export const Route = createFileRoute("/")({
         content: "Investigate the Glasshouse Incident at NovaCorp.",
       },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { view?: string } =>
+    typeof search["view"] === "string" && search["view"] !== "overview"
+      ? { view: search["view"] }
+      : {},
   component: Dashboard,
 });
 
@@ -301,10 +312,61 @@ const EVIDENCE: EvidenceRecord[] = [
 
 const CATEGORIES = ["ALL", "NETWORK", "DNS", "AUTH", "EXPORT", "SYSTEM"] as const;
 
+/** Conclusions offered in the stage 1 report. The server holds the answer key. */
+const STAGE1_FINDINGS = [
+  "External exfiltration is confirmed: the outbound connection carried the staged package.",
+  "Access and staging are supported; external delivery is unconfirmed.",
+  "The activity is fully explained by the scheduled export job and needs no further review.",
+  "The roadmap was read, but there is no evidence that it was copied or staged.",
+] as const;
+
+const PROGRESS_STORAGE_KEY = "breach-files:completed-stages";
+
+function readLocalProgress(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? getCompletedStagePrefix(parsed.filter((item): item is number => typeof item === "number"))
+          .length
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLocalProgress(completed: number) {
+  if (typeof window === "undefined") return;
+  try {
+    if (completed <= 0) {
+      window.localStorage.removeItem(PROGRESS_STORAGE_KEY);
+    } else {
+      const stages = Array.from({ length: completed }, (_, index) => index + 1);
+      window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(stages));
+    }
+  } catch {
+    // Storage can be unavailable (private mode or blocked); progress then lasts for this visit.
+  }
+}
+
 function Dashboard() {
-  const [completed, setCompleted] = useState(0);
+  const [completed, setCompletedState] = useState(0);
   const [stage5Response, setStage5Response] = useState<IncidentResponseState | null>(null);
-  const [view, setView] = useState<View>("overview");
+  const search = Route.useSearch();
+  const navigate = useNavigate();
+  const view: View = search.view ?? "overview";
+  const setView = (nextView: View) => {
+    void navigate({ to: "/", search: nextView === "overview" ? {} : { view: nextView } });
+  };
+  const signedInRef = useRef(false);
+  const setCompleted = (next: number | ((value: number) => number)) => {
+    setCompletedState((value) => {
+      const resolved = typeof next === "function" ? next(value) : next;
+      if (!signedInRef.current) writeLocalProgress(resolved);
+      return resolved;
+    });
+  };
   const [user, setUser] = useState<{
     id: string;
     email?: string | undefined;
@@ -315,6 +377,8 @@ function Dashboard() {
   const [authToken, setAuthToken] = useState<string | undefined>(undefined);
 
   useEffect(() => {
+    setCompletedState(readLocalProgress());
+
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
@@ -324,6 +388,7 @@ function Dashboard() {
           data: { session },
         } = await supabase.auth.getSession();
         if (session?.user) {
+          signedInRef.current = true;
           setAuthToken(session.access_token);
           const { data: profile } = await supabase
             .from("profiles")
@@ -344,9 +409,11 @@ function Dashboard() {
             .eq("user_id", session.user.id)
             .maybeSingle();
 
-          if (progressData?.completed_stages && Array.isArray(progressData.completed_stages)) {
-            setCompleted(getCompletedStagePrefix(progressData.completed_stages).length);
-          }
+          setCompletedState(
+            progressData?.completed_stages && Array.isArray(progressData.completed_stages)
+              ? getCompletedStagePrefix(progressData.completed_stages).length
+              : 0,
+          );
         }
       } catch (err) {
         console.warn("Auth initialization note:", err);
@@ -362,18 +429,19 @@ function Dashboard() {
         if (event === "PASSWORD_RECOVERY") {
           setShowAuthModal(true);
         }
-      } else {
+      } else if (signedInRef.current) {
+        signedInRef.current = false;
         setUser(null);
         setAuthToken(undefined);
-        setCompleted(0);
-        setView("overview");
+        setCompletedState(readLocalProgress());
+        void navigate({ to: "/", search: {} });
       }
     });
 
     return () => {
       authSubscription?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [navigate]);
 
   const unlocked = (id: number) => id <= completed + 1;
   const progress = Math.round((completed / STAGES.length) * 100);
@@ -405,7 +473,18 @@ function Dashboard() {
       : []),
   ];
 
-  const activeStage = STAGES.find((stage) => stage.key === view);
+  const requestedStage = STAGES.find((stage) => stage.key === view);
+  const activeStage = requestedStage && unlocked(requestedStage.id) ? requestedStage : undefined;
+
+  const handleStageComplete = (stageId: number, completedStages?: number[]) => {
+    const serverPrefix = completedStages ? getCompletedStagePrefix(completedStages).length : 0;
+    setCompleted((value) => Math.max(value, serverPrefix, stageId <= value + 1 ? stageId : value));
+  };
+
+  const continueFrom = (stageId: number) => {
+    const next = STAGES.find((stage) => stage.id === stageId + 1);
+    setView(next ? next.key : "leaderboard");
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground md:flex-row">
@@ -511,11 +590,12 @@ function Dashboard() {
                 ? { initialResponse: stage5Response }
                 : {})}
               onBack={() => setView("overview")}
-              onComplete={(response) => {
-                if (activeStage.id === 5 && response) setStage5Response(response);
-                setCompleted((value) => Math.max(value, activeStage.id));
-                setView("overview");
+              onComplete={(completedStages) => handleStageComplete(activeStage.id, completedStages)}
+              onStage5Complete={(response, completedStages) => {
+                setStage5Response(response);
+                handleStageComplete(5, completedStages);
               }}
+              onContinue={() => continueFrom(activeStage.id)}
             />
           ) : (
             <Overview completed={completed} unlocked={unlocked} open={open} />
@@ -550,12 +630,14 @@ function Dashboard() {
             if (!supabase) return;
             void supabase.auth.getSession().then(({ data: { session } }) => {
               if (!session) {
+                signedInRef.current = false;
                 setUser(null);
                 setAuthToken(undefined);
-                setCompleted(0);
+                setCompletedState(readLocalProgress());
                 setView("overview");
                 return;
               }
+              signedInRef.current = true;
               setAuthToken(session.access_token);
               setUser({
                 id: session.user.id,
@@ -587,14 +669,11 @@ function Dashboard() {
                     .maybeSingle(),
                 )
                 .then(({ data: progressData }) => {
-                  if (
-                    progressData?.completed_stages &&
-                    Array.isArray(progressData.completed_stages)
-                  ) {
-                    setCompleted(getCompletedStagePrefix(progressData.completed_stages).length);
-                  } else {
-                    setCompleted(0);
-                  }
+                  setCompletedState(
+                    progressData?.completed_stages && Array.isArray(progressData.completed_stages)
+                      ? getCompletedStagePrefix(progressData.completed_stages).length
+                      : 0,
+                  );
                 });
             });
           }}
@@ -738,15 +817,20 @@ function StageView({
   authToken,
   onBack,
   onComplete,
+  onStage5Complete,
+  onContinue,
   initialResponse,
 }: {
   stage: Stage;
   done: boolean;
   authToken?: string | undefined;
   onBack: () => void;
-  onComplete: (response?: IncidentResponseState) => void;
+  onComplete: StageCompleteHandler;
+  onStage5Complete: (response: IncidentResponseState, completedStages?: number[]) => void;
+  onContinue: () => void;
   initialResponse?: IncidentResponseState;
 }) {
+  const shared = { done, authToken, onComplete, onContinue };
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <button
@@ -757,19 +841,20 @@ function StageView({
       </button>
 
       {stage.id === 1 ? (
-        <NetworkInvestigation done={done} authToken={authToken} onComplete={onComplete} />
+        <NetworkInvestigation {...shared} />
       ) : stage.id === 2 ? (
-        <AccessInvestigation done={done} authToken={authToken} onComplete={onComplete} />
+        <AccessInvestigation {...shared} />
       ) : stage.id === 3 ? (
-        <EvidenceLab done={done} authToken={authToken} onComplete={onComplete} />
+        <EvidenceLab {...shared} />
       ) : stage.id === 4 ? (
-        <WitnessInvestigation done={done} authToken={authToken} onComplete={onComplete} />
+        <WitnessInvestigation {...shared} />
       ) : stage.id === 5 ? (
         <IncidentResponse
           done={done}
           authToken={authToken}
           {...(initialResponse ? { initialResponse } : {})}
-          onComplete={onComplete}
+          onComplete={onStage5Complete}
+          onContinue={onContinue}
         />
       ) : (
         <Panel
@@ -790,10 +875,12 @@ function NetworkInvestigation({
   done,
   authToken,
   onComplete,
+  onContinue,
 }: {
   done: boolean;
   authToken?: string | undefined;
-  onComplete: () => void;
+  onComplete: StageCompleteHandler;
+  onContinue: () => void;
 }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("ALL");
@@ -806,13 +893,9 @@ function NetworkInvestigation({
   const [alternative, setAlternative] = useState("");
   const [nextEvidence, setNextEvidence] = useState("");
   const [reasoning, setReasoning] = useState("");
-  const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [serverScore, setServerScore] = useState<number | null>(null);
-  const [serverPassed, setServerPassed] = useState(false);
-  const [serverRejected, setServerRejected] = useState(false);
-  const [serverRemarks, setServerRemarks] = useState("");
-  const [syncedToSupabase, setSyncedToSupabase] = useState(false);
+  const [result, setResult] = useState<StageResult | null>(null);
+  const [message, setMessage] = useState("");
 
   const selectedRecord = EVIDENCE.find((record) => record.id === selectedId) ?? EVIDENCE[0]!;
 
@@ -869,71 +952,52 @@ function NetworkInvestigation({
     setAlternative("");
     setNextEvidence("");
     setReasoning("");
-    setSubmitted(false);
-    setServerScore(null);
-    setServerPassed(false);
-    setServerRejected(false);
-    setServerRemarks("");
+    setResult(null);
+    setMessage("");
+  };
+
+  const timelineAsEvidence = () => {
+    const merged = [
+      ...new Set([
+        ...evidenceIds
+          .split(/[\s,;]+/)
+          .map((id) => id.trim().toUpperCase())
+          .filter(Boolean),
+        ...timelineRecords.map((record) => record.id),
+      ]),
+    ];
+    setEvidenceIds(merged.join(", "));
   };
 
   const handleSubmitReport = async () => {
     if (!reportComplete) return;
     setSubmitting(true);
+    setMessage("");
     try {
-      const res = await submitStageServerFn({
+      const response = await submitStageServerFn({
         data: {
           stageId: 1,
-          payload: { finding, evidenceIds, alternative, nextEvidence, reasoning },
+          payload: {
+            finding,
+            evidenceIds,
+            alternative,
+            nextEvidence,
+            reasoning,
+            timelineIds: timelineRecords.map((record) => record.id),
+          },
           authToken,
         },
       });
-      setServerScore(res.score);
-      setServerPassed(res.success && res.passed);
-      setServerRejected(!res.success);
-      setServerRemarks(res.remarks);
-      setSyncedToSupabase(res.persistedToSupabase);
-      setSubmitted(true);
+      setResult(response);
+      setMessage(describeSubmission(response));
+      if (response.success && response.passed) onComplete(response.completedStages);
     } catch {
-      setServerScore(null);
-      setServerPassed(false);
-      setServerRejected(true);
-      setServerRemarks("Server verification failed. Please retry your submission.");
-      setSyncedToSupabase(false);
-      setSubmitted(false);
+      setResult(null);
+      setMessage("The server could not check your report. Please try again.");
     } finally {
       setSubmitting(false);
     }
   };
-
-  const reportScore = () => {
-    const submittedIds = evidenceIds
-      .toUpperCase()
-      .split(/[\s,;]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-
-    const supportedIds = ["SCH-01", "AUTH-05", "DOC-06", "EXP-09"];
-    const usefulIds = submittedIds.filter((id) => supportedIds.includes(id));
-    const hasStaging = submittedIds.includes("EXP-09");
-    const hasRead = submittedIds.includes("DOC-06");
-    const avoidsOverclaim =
-      finding === "Access and staging are supported; external delivery is unconfirmed.";
-    const includesAlternative = alternative.trim().length >= 20;
-    const includesNextStep = nextEvidence.trim().length >= 20;
-    const explainsReasoning = reasoning.trim().length >= 40;
-
-    return (
-      usefulIds.length * 10 +
-      (hasStaging ? 10 : 0) +
-      (hasRead ? 10 : 0) +
-      (avoidsOverclaim ? 20 : 0) +
-      (includesAlternative ? 10 : 0) +
-      (includesNextStep ? 10 : 0) +
-      (explainsReasoning ? 10 : 0)
-    );
-  };
-
-  const score = Math.min(100, reportScore());
 
   return (
     <div className="space-y-5">
@@ -1170,6 +1234,12 @@ function NetworkInvestigation({
                     </button>
                   </div>
                 ))}
+                <button
+                  onClick={timelineAsEvidence}
+                  className="mt-2 w-full border border-primary/50 px-3 py-2 font-mono text-[10px] tracking-wider text-primary transition-colors hover:bg-primary/10"
+                >
+                  ADD TIMELINE IDS TO REPORT EVIDENCE
+                </button>
               </div>
             ) : (
               <div className="mt-3 border border-dashed border-border p-5 text-center">
@@ -1208,18 +1278,11 @@ function NetworkInvestigation({
               className="w-full border border-border bg-background p-3 text-sm outline-none focus:border-primary"
             >
               <option value="">Select your conclusion...</option>
-              <option value="Access and staging are supported; external delivery is unconfirmed.">
-                Access and staging are supported; external delivery is unconfirmed.
-              </option>
-              <option value="External theft is confirmed by the supplied records.">
-                External theft is confirmed by the supplied records.
-              </option>
-              <option value="The alert is a false positive and no investigation is needed.">
-                The alert is a false positive and no investigation is needed.
-              </option>
-              <option value="A named employee deliberately leaked the roadmap.">
-                A named employee deliberately leaked the roadmap.
-              </option>
+              {STAGE1_FINDINGS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1299,28 +1362,16 @@ function NetworkInvestigation({
           </div>
         </div>
 
-        {submitted && (serverScore !== null || score !== null) && (
-          <div className="mt-5 border border-primary/40 bg-primary/5 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-sm text-primary">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4" />
-                {syncedToSupabase
-                  ? "REPORT VERIFIED & SYNCED TO SUPABASE"
-                  : "REPORT RECORDED LOCALLY (SERVER VALIDATED)"}
-              </div>
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                STAGE 01 EVALUATION
-              </span>
-            </div>
-            <div className="mt-2 font-mono text-2xl">
-              {serverScore ?? score}/100{" "}
-              <span className="text-xs text-muted-foreground">SERVER VALIDATED</span>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              {serverRemarks ||
-                "This score was verified by server-side forensic validation. Evidence citations and alternative explanations were evaluated."}
-            </p>
-          </div>
+        {result && (
+          <StageResultPanel
+            stageNumber={1}
+            result={result}
+            areas={[
+              { key: "conclusionScore", label: "Conclusion", max: 30 },
+              { key: "evidenceScore", label: "Evidence", max: 30 },
+              { key: "writtenScore", label: "Written analysis", max: 40 },
+            ]}
+          />
         )}
 
         <div className="mt-5 flex flex-wrap gap-3">
@@ -1347,25 +1398,20 @@ function NetworkInvestigation({
           )}
         </div>
 
+        {message && (
+          <p className="mt-3 font-mono text-[11px] text-muted-foreground" role="status">
+            {message}
+          </p>
+        )}
+
         <div className="mt-4 flex items-start gap-2 text-[10px] leading-relaxed text-muted-foreground">
           <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          Scores and stage completions are validated on the server. Cloud progress sync and live
-          leaderboard rankings require Supabase configuration; without it, progress stays in this
-          session.
+          Reports are scored on the server. You need 60 points, the correct conclusion and written
+          reasoning that cites record IDs to pass. Sign in to save progress to the leaderboard.
         </div>
       </Panel>
 
-      {!done && submitted && !serverRejected && (serverPassed || (serverScore ?? score) >= 50) && (
-        <div className="flex justify-end">
-          <button
-            onClick={onComplete}
-            className="flex items-center gap-2 border border-primary px-4 py-3 font-mono text-xs font-bold tracking-wider text-primary hover:bg-primary/10"
-          >
-            MARK STAGE 01 COMPLETE
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      )}
+      {done && <ContinueButton label="CONTINUE TO STAGE 02: ACCESS" onContinue={onContinue} />}
     </div>
   );
 }

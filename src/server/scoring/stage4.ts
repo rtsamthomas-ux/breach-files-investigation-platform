@@ -1,4 +1,6 @@
-import { CASE_WALL_CLAIMS, WITNESS_PROFILES } from "./stage4-witnesses";
+import { CASE_WALL_CLAIMS, WITNESS_PROFILES } from "../../lib/stage4-witnesses";
+import { STAGE4_KEY } from "../answer-keys";
+import { isMeaningfulText } from "../text-quality";
 
 export type Stage4ScoringPayload = {
   claimEvaluations?: Record<
@@ -16,56 +18,42 @@ export type Stage4ScoringPayload = {
   followupRationale?: string;
 };
 
-const CORRELATION_CITATIONS = [
-  "CFG-AUD-202",
-  "DOC-WEB-205",
-  "ART-PRX-312",
-  "STS-ISS-208",
-  "ART-LOG-306",
-] as const;
-
 const VALID_RELIABILITY = new Set(["high", "moderate", "low"]);
 const VALID_MOTIVE = new Set(["benign", "unverified", "malicious"]);
+const MIN_CORRECT_CLAIMS = 4;
 
-function hasText(value: unknown, minLength = 1): value is string {
-  return typeof value === "string" && value.trim().length >= minLength;
+function hasText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 export function calculateStage4Score(payload: Stage4ScoringPayload) {
   const claims = payload.claimEvaluations ?? {};
   const notes = payload.witnessNotes ?? {};
   const ledger = payload.credibilityLedger ?? {};
-
-  let claimScore = 0;
-  for (const claim of CASE_WALL_CLAIMS) {
-    if (claims[claim.id]?.status === claim.expectedStatus) claimScore += 5;
-  }
-
   const flaggedIds = new Set(payload.flaggedStatementIds ?? []);
-  let correlationScore = 0;
-  if (claims["CW-03"]?.status === "contradicted") correlationScore += 5;
-  if (claims["CW-02"]?.status === "contradicted") correlationScore += 5;
-  if (claims["CW-05"]?.status === "contradicted") correlationScore += 5;
-  if (flaggedIds.size >= 2) correlationScore += 5;
 
-  const citedIds = new Set(
-    Object.values(claims).flatMap((claim) =>
-      Array.isArray(claim?.citedEvidenceIds)
-        ? claim.citedEvidenceIds.filter((id): id is string => typeof id === "string")
-        : [],
-    ),
-  );
-  const evidenceCitationScore = Math.min(
-    10,
-    CORRELATION_CITATIONS.filter((id) => citedIds.has(id)).length * 2,
-  );
+  // 1. Claim verdicts (max 30): 5 per claim assessed correctly.
+  const correctClaimIds = CASE_WALL_CLAIMS.filter(
+    (claim) =>
+      claims[claim.id]?.status ===
+      STAGE4_KEY.claimStatuses[claim.id as keyof typeof STAGE4_KEY.claimStatuses],
+  ).map((claim) => claim.id);
+  const claimScore = correctClaimIds.length * 5;
 
-  const rationalePoints = CASE_WALL_CLAIMS.filter((claim) =>
-    hasText(claims[claim.id]?.justification, 25),
+  // 2. Correlation (max 20): a correct verdict backed by the evidence that tests it.
+  const correlatedClaims = correctClaimIds.filter((id) => {
+    const cited = claims[id]?.citedEvidenceIds ?? [];
+    return (STAGE4_KEY.claimEvidence[id] ?? []).some((evidenceId) => cited.includes(evidenceId));
+  }).length;
+  const correlationScore = Math.min(20, correlatedClaims * 4 + (flaggedIds.size >= 2 ? 4 : 0));
+
+  // 3. Justifications (max 10): real reasoning, counted only for correct verdicts.
+  const justified = correctClaimIds.filter((id) =>
+    isMeaningfulText(claims[id]?.justification, 25),
   ).length;
-  const justificationScore = Math.min(10, Math.round((rationalePoints / 6) * 10));
-  const citationScore = evidenceCitationScore + justificationScore;
+  const justificationScore = Math.round((justified / CASE_WALL_CLAIMS.length) * 10);
 
+  // 4. Credibility ledger (max 20).
   let credibilityScore = 0;
   const mira = ledger["WIT-MV"];
   if (
@@ -77,15 +65,16 @@ export function calculateStage4Score(payload: Stage4ScoringPayload) {
   }
   const jonah = ledger["WIT-JP"];
   if (jonah?.reliability === "moderate" && jonah.motive === "benign") credibilityScore += 5;
-  if (hasText(ledger["WIT-ER"]?.reliability) && hasText(ledger["WIT-RS"]?.reliability)) {
-    credibilityScore += 5;
-  }
+  if (isMeaningfulText(ledger["WIT-ER"]?.rationale, 15)) credibilityScore += 5;
+  if (isMeaningfulText(ledger["WIT-RS"]?.rationale, 15)) credibilityScore += 5;
 
+  // 5. Case conference (max 20).
+  const accountCorrect = payload.accountPreference === STAGE4_KEY.accountId;
   let conferenceScore = 0;
-  if (payload.accountPreference === "CONF-ACC-1") conferenceScore += 4;
-  if (payload.conferenceUnresolvedId === "CONF-UNRES-1") conferenceScore += 4;
-  if (payload.conferenceExplainedId === "CONF-EXP-1") conferenceScore += 3;
-  if (payload.conferenceNextInquiryId === "CONF-INQ-1") conferenceScore += 4;
+  if (accountCorrect) conferenceScore += 5;
+  if (payload.conferenceUnresolvedId === STAGE4_KEY.unresolvedId) conferenceScore += 5;
+  if (payload.conferenceExplainedId === STAGE4_KEY.explainedId) conferenceScore += 5;
+  if (payload.conferenceNextInquiryId === STAGE4_KEY.inquiryId) conferenceScore += 5;
 
   const noteCount = WITNESS_PROFILES.filter((witness) => {
     const note = notes[witness.id];
@@ -97,7 +86,7 @@ export function calculateStage4Score(payload: Stage4ScoringPayload) {
       evaluation?.status &&
       Array.isArray(evaluation.citedEvidenceIds) &&
       evaluation.citedEvidenceIds.length > 0 &&
-      hasText(evaluation.justification, 25),
+      isMeaningfulText(evaluation.justification, 25),
     );
   });
   const credibilityComplete = WITNESS_PROFILES.every((witness) => {
@@ -106,11 +95,11 @@ export function calculateStage4Score(payload: Stage4ScoringPayload) {
       entry &&
       VALID_RELIABILITY.has(entry.reliability ?? "") &&
       VALID_MOTIVE.has(entry.motive ?? "") &&
-      hasText(entry.rationale, 15),
+      isMeaningfulText(entry.rationale, 15),
     );
   });
   const statementIds = new Set(
-    WITNESS_PROFILES.flatMap((witness) => witness.statements.map((s) => s.id)),
+    WITNESS_PROFILES.flatMap((witness) => witness.statements.map((statement) => statement.id)),
   );
   const conferenceComplete = Boolean(
     payload.accountPreference &&
@@ -118,29 +107,27 @@ export function calculateStage4Score(payload: Stage4ScoringPayload) {
     payload.conferenceExplainedId &&
     payload.conferenceNextInquiryId &&
     statementIds.has(payload.conferenceFollowupStatementId ?? "") &&
-    hasText(payload.followupRationale, 25),
+    isMeaningfulText(payload.followupRationale, 25),
   );
   const notesComplete = noteCount === WITNESS_PROFILES.length;
+
   const score = Math.min(
     100,
-    claimScore +
-      correlationScore +
-      citationScore +
-      justificationScore +
-      credibilityScore +
-      conferenceScore,
+    claimScore + correlationScore + justificationScore + credibilityScore + conferenceScore,
   );
+  const enoughCorrectClaims = correctClaimIds.length >= MIN_CORRECT_CLAIMS;
+  const requirementsMet =
+    notesComplete && claimsComplete && credibilityComplete && conferenceComplete;
 
   return {
     score,
     breakdown: {
       claimScore,
       correlationScore,
-      citationScore,
-      evidenceCitationScore,
       justificationScore,
       credibilityScore,
       conferenceScore,
+      correctClaims: correctClaimIds.length,
     },
     requirements: {
       notesComplete,
@@ -148,7 +135,8 @@ export function calculateStage4Score(payload: Stage4ScoringPayload) {
       credibilityComplete,
       conferenceComplete,
     },
-    passed:
-      score >= 50 && notesComplete && claimsComplete && credibilityComplete && conferenceComplete,
+    accountCorrect,
+    enoughCorrectClaims,
+    passed: requirementsMet && enoughCorrectClaims && accountCorrect && score >= 60,
   };
 }

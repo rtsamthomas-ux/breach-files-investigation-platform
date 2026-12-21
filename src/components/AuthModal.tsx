@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSupabaseClient, isSupabaseConfigured } from "../lib/supabase-client";
 import { Shield, Key, Mail, User, AlertCircle, CheckCircle2, LogOut, KeyRound } from "lucide-react";
 
@@ -29,15 +29,21 @@ export function AuthModal({ user, onAuthChange, onClose, initialMode = "signin" 
 
   const supabase = getSupabaseClient();
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccess(null);
 
     if (!isSupabaseConfigured || !supabase) {
-      setError(
-        "Supabase credentials are not configured yet. Add VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) to your .env to enable cloud accounts.",
-      );
+      setError("Investigator accounts are not available on this site right now.");
       return;
     }
 
@@ -94,7 +100,7 @@ export function AuthModal({ user, onAuthChange, onClose, initialMode = "signin" 
     setSuccess(null);
 
     if (!isSupabaseConfigured || !supabase) {
-      setError("Supabase credentials are not configured yet.");
+      setError("Investigator accounts are not available on this site right now.");
       return;
     }
 
@@ -156,11 +162,11 @@ export function AuthModal({ user, onAuthChange, onClose, initialMode = "signin" 
           <div className="mt-4 border border-warning/40 bg-warning/5 p-3 text-xs text-warning">
             <div className="flex items-center gap-1.5 font-mono font-bold">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              DATABASE CREDENTIALS PENDING
+              SIGN-IN UNAVAILABLE
             </div>
             <p className="mt-1 leading-relaxed text-[11px] text-muted-foreground">
-              Real Supabase keys are not yet configured in <code>.env</code>. The application is
-              running in <strong>Offline Investigator Mode</strong> with local score validation.
+              Investigator accounts are not available on this site right now. You can still play
+              every stage; your progress is kept on this device.
             </p>
           </div>
         )}

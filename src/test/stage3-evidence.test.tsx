@@ -7,6 +7,7 @@ import {
   VERDICT_LIMITATIONS,
   VERDICT_NEXT_STEPS,
 } from "../lib/stage3-evidence";
+import { STAGE3_KEY } from "../server/answer-keys";
 
 describe("Stage 3 — Evidence Analysis & Lab Corpus Integrity", () => {
   it("provides at least 12 interconnected artifacts", () => {
@@ -25,10 +26,9 @@ describe("Stage 3 — Evidence Analysis & Lab Corpus Integrity", () => {
       expect(art.timestamp.length).toBeGreaterThan(4);
       expect(art.provenanceSummary.length).toBeGreaterThan(20);
       expect(art.technicalDetails.length).toBeGreaterThan(30);
-      expect(art.forensicSignificance.length).toBeGreaterThan(30);
       expect(art.tags.length).toBeGreaterThanOrEqual(2);
       expect(["original", "working_copy", "incomplete", "unrelated"]).toContain(
-        art.expectedClassification,
+        STAGE3_KEY.classifications[art.id as keyof typeof STAGE3_KEY.classifications],
       );
 
       // Unique IDs
@@ -53,7 +53,6 @@ describe("Stage 3 — Evidence Analysis & Lab Corpus Integrity", () => {
     // Byte size of primary acquisition
     expect(primaryAcq.sizeBytes).toBe(4418240);
     expect(independentVerify.sizeBytes).toBe(128);
-    expect(independentVerify.forensicSignificance).toContain("not itself a copy of the image");
   });
 
   it("verifies hash and size discrepancies between working copy and original are realistic", () => {
@@ -62,7 +61,7 @@ describe("Stage 3 — Evidence Analysis & Lab Corpus Integrity", () => {
 
     expect(primaryAcq.sha256Digest).not.toBe(workingCopy.sha256Digest);
     expect(workingCopy.sizeBytes).toBe(primaryAcq.sizeBytes! + 72); // Exactly 72 bytes pax headers
-    expect(workingCopy.expectedClassification).toBe("working_copy");
+    expect(STAGE3_KEY.classifications["ART-WRK-304"]).toBe("working_copy");
   });
 
   it("verifies decoy file with duplicate filename has completely different bytes and size", () => {
@@ -72,7 +71,7 @@ describe("Stage 3 — Evidence Analysis & Lab Corpus Integrity", () => {
     expect(decoy.filename).toBe(primaryAcq.filename); // Identical filename 'pkg-8842.tar.gz'
     expect(decoy.sha256Digest).not.toBe(primaryAcq.sha256Digest);
     expect(decoy.sizeBytes).toBe(1248512); // 1.2 MB vs 4.4 MB
-    expect(decoy.expectedClassification).toBe("unrelated");
+    expect(STAGE3_KEY.classifications["ART-DUP-305"]).toBe("unrelated");
   });
 
   it("verifies clock offset metadata in network collector log", () => {
@@ -82,38 +81,39 @@ describe("Stage 3 — Evidence Analysis & Lab Corpus Integrity", () => {
     expect(log.technicalDetails).toContain("09:39:41.4 UTC");
   });
 
-  it("validates four core investigative claims and their ground-truth statuses", () => {
-    expect(INVESTIGATIVE_CLAIMS.length).toBe(4);
-
-    const claim1 = INVESTIGATIVE_CLAIMS.find((c) => c.id === "CLAIM-1")!;
-    expect(claim1.expectedStatus).toBe("supported");
-    expect(claim1.keyArtifactIds).toContain("ART-ACQ-301");
-    expect(claim1.keyArtifactIds).toContain("ART-EXP-302");
-
-    const claim2 = INVESTIGATIVE_CLAIMS.find((c) => c.id === "CLAIM-2")!;
-    expect(claim2.expectedStatus).toBe("contradicted"); // Alteration was benign pax attributes, not evidence tampering
-
-    const claim3 = INVESTIGATIVE_CLAIMS.find((c) => c.id === "CLAIM-3")!;
-    expect(claim3.expectedStatus).toBe("supported"); // Clock offset explains the difference
-
-    const claim4 = INVESTIGATIVE_CLAIMS.find((c) => c.id === "CLAIM-4")!;
-    expect(claim4.expectedStatus).toBe("unresolved"); // External receipt remains unproven
+  it("keeps the claim statuses on the server and offers every claim to the player", () => {
+    expect(INVESTIGATIVE_CLAIMS.map((claim) => claim.id)).toEqual([
+      "CLAIM-1",
+      "CLAIM-2",
+      "CLAIM-3",
+      "CLAIM-4",
+    ]);
+    expect(STAGE3_KEY.claimStatuses).toEqual({
+      "CLAIM-1": "supported",
+      "CLAIM-2": "contradicted",
+      "CLAIM-3": "supported",
+      "CLAIM-4": "unresolved",
+    });
+    for (const claim of INVESTIGATIVE_CLAIMS) {
+      expect(claim).not.toHaveProperty("expectedStatus");
+      expect(claim).not.toHaveProperty("keyArtifactIds");
+    }
   });
 
-  it("ensures verdict options contain clear optimal defensible findings and limitations", () => {
-    const optimalFinding = VERDICT_FINDINGS.find((f) => f.isOptimal);
-    expect(optimalFinding).toBeDefined();
-    expect(optimalFinding?.id).toBe("V-FIND-1");
-    expect(optimalFinding?.label).toContain("external delivery remains unproven");
+  it("offers the correct verdict options without marking them in the client data", () => {
+    const finding = VERDICT_FINDINGS.find((option) => option.id === STAGE3_KEY.findingId);
+    const limitation = VERDICT_LIMITATIONS.find((option) => option.id === STAGE3_KEY.limitationId);
+    const step = VERDICT_NEXT_STEPS.find((option) => option.id === STAGE3_KEY.nextStepId);
 
-    const optimalLimitation = VERDICT_LIMITATIONS.find((l) => l.isOptimal);
-    expect(optimalLimitation).toBeDefined();
-    expect(optimalLimitation?.id).toBe("V-LIM-1");
-    expect(optimalLimitation?.label).toContain("Perimeter network logs are sampled/truncated");
+    expect(finding?.label).toContain("external delivery remains unproven");
+    expect(limitation).toBeDefined();
+    expect(step?.label).toContain("external partner recipient access logs");
 
-    const optimalStep = VERDICT_NEXT_STEPS.find((s) => s.isOptimal);
-    expect(optimalStep).toBeDefined();
-    expect(optimalStep?.id).toBe("V-STEP-1");
-    expect(optimalStep?.label).toContain("external partner recipient access logs");
+    for (const option of [...VERDICT_FINDINGS, ...VERDICT_LIMITATIONS, ...VERDICT_NEXT_STEPS]) {
+      expect(option).not.toHaveProperty("isOptimal");
+    }
+    for (const artifact of STAGE3_ARTIFACTS) {
+      expect(artifact).not.toHaveProperty("expectedClassification");
+    }
   });
 });

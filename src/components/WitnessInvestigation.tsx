@@ -1,4 +1,5 @@
-import { useMemo, useState, type ComponentType } from "react";
+import { useState, type ComponentType } from "react";
+import { describeSubmission } from "../lib/stage-result";
 import {
   Users,
   UserCheck,
@@ -32,8 +33,13 @@ import {
   CONFERENCE_EXPLAINED_CONTRADICTIONS,
   CONFERENCE_NEXT_INQUIRIES,
 } from "../lib/stage4-witnesses";
-import { calculateStage4Score } from "../lib/stage4-scoring";
 import { submitStageServerFn } from "../api/submissions";
+import {
+  ContinueButton,
+  StageResultPanel,
+  type StageCompleteHandler,
+  type StageResult,
+} from "./StageResultPanel";
 
 type WitnessTab = "transcripts" | "casewall" | "credibility" | "conference";
 
@@ -80,10 +86,12 @@ export function WitnessInvestigation({
   done,
   authToken,
   onComplete,
+  onContinue,
 }: {
   done: boolean;
   authToken?: string | undefined;
-  onComplete: () => void;
+  onComplete: StageCompleteHandler;
+  onContinue: () => void;
 }) {
   // Navigation
   const [activeTab, setActiveTab] = useState<WitnessTab>("transcripts");
@@ -124,6 +132,8 @@ export function WitnessInvestigation({
   const [followupRationale, setFollowupRationale] = useState<string>("");
   const [selectedInquiry, setSelectedInquiry] = useState<string>("");
   const [submitted, setSubmitted] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<StageResult | null>(null);
   const [submissionMessage, setSubmissionMessage] = useState("");
 
   // Active witness
@@ -179,11 +189,11 @@ export function WitnessInvestigation({
     selectedInquiry !== "";
 
   const submitConference = async () => {
-    if (!isConferenceReady) return;
-    setSubmitted(false);
+    if (!isConferenceReady || submitting) return;
+    setSubmitting(true);
     setSubmissionMessage("");
     try {
-      const result = await submitStageServerFn({
+      const response = await submitStageServerFn({
         data: {
           stageId: 4,
           authToken,
@@ -201,55 +211,17 @@ export function WitnessInvestigation({
           },
         },
       });
-      setSubmissionMessage(
-        !result.success
-          ? result.remarks
-          : result.persistedToSupabase
-            ? `Verified and saved (${result.score}/100).`
-            : `Verified for this session (${result.score}/100). Progress will not sync across sessions until cloud storage is configured.`,
-      );
-      setSubmitted(result.success && result.passed);
+      setResult(response);
+      setSubmissionMessage(describeSubmission(response));
+      const passed = response.success && response.passed;
+      setSubmitted(passed);
+      if (passed) onComplete(response.completedStages);
     } catch {
-      setSubmissionMessage("Server verification failed. Please retry your submission.");
+      setSubmissionMessage("The server could not check your findings. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   };
-
-  // Keep the displayed assessment identical to the server-side scoring rules.
-  const evaluation = useMemo(() => {
-    const result = calculateStage4Score({
-      claimEvaluations,
-      flaggedStatementIds,
-      witnessNotes,
-      credibilityLedger,
-      accountPreference: selectedAccount,
-      conferenceUnresolvedId: selectedUnresolved,
-      conferenceExplainedId: selectedExplained,
-      conferenceNextInquiryId: selectedInquiry,
-      conferenceFollowupStatementId: followupStatementId,
-      followupRationale,
-    });
-
-    return {
-      totalScore: result.score,
-      ...result.breakdown,
-      requirements: result.requirements,
-      isOptimalAccount: selectedAccount === "CONF-ACC-1",
-      isOptimalUnresolved: selectedUnresolved === "CONF-UNRES-1",
-      isOptimalExplained: selectedExplained === "CONF-EXP-1",
-      isOptimalInquiry: selectedInquiry === "CONF-INQ-1",
-    };
-  }, [
-    claimEvaluations,
-    flaggedStatementIds,
-    credibilityLedger,
-    selectedAccount,
-    selectedUnresolved,
-    selectedExplained,
-    selectedInquiry,
-    followupStatementId,
-    followupRationale,
-    witnessNotes,
-  ]);
 
   const resetAll = () => {
     setFlaggedStatementIds([]);
@@ -280,6 +252,8 @@ export function WitnessInvestigation({
     setFollowupRationale("");
     setSelectedInquiry("");
     setSubmitted(false);
+    setResult(null);
+    setSubmissionMessage("");
   };
 
   return (
@@ -345,7 +319,7 @@ export function WitnessInvestigation({
             {
               id: "conference" as WitnessTab,
               label: "04 Case Conference",
-              count: submitted ? `${evaluation.totalScore}/100 Pts` : "Findings Board",
+              count: result ? `${result.score}/100 Pts` : "Findings Board",
               done: isConferenceReady,
             },
           ].map((tab) => {
@@ -1085,103 +1059,29 @@ export function WitnessInvestigation({
               </select>
             </div>
 
-            {/* Submission Score & Evaluator Feedback */}
-            {submitted && (
-              <div className="mt-5 border border-violet-500/40 bg-violet-950/20 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-500/30 pb-2">
-                  <span className="flex items-center gap-2 font-mono text-sm font-bold text-violet-300">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                    CASE CONFERENCE FINDINGS RECORDED
-                  </span>
-                  <span className="font-mono text-xs text-muted-foreground">
-                    STAGE 04 EVALUATION REPORT
-                  </span>
-                </div>
-
-                <div className="mt-3 flex items-baseline gap-3">
-                  <span className="font-mono text-3xl font-bold text-foreground">
-                    {evaluation.totalScore}
-                  </span>
-                  <span className="font-mono text-sm text-muted-foreground">/ 100 POINTS</span>
-                  <span
-                    className={`ml-3 rounded-sm border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
-                      evaluation.totalScore >= 75
-                        ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-400"
-                        : evaluation.totalScore >= 50
-                          ? "border-amber-500/50 bg-amber-500/10 text-amber-400"
-                          : "border-rose-500/50 bg-rose-500/10 text-rose-400"
-                    }`}
-                  >
-                    {evaluation.totalScore >= 75
-                      ? "EVIDENCE-CORROBORATED WITNESS VERDICT"
-                      : evaluation.totalScore >= 50
-                        ? "PARTIALLY SUPPORTED CONFERENCE"
-                        : "UNSUBSTANTIATED SPECULATION"}
-                  </span>
-                </div>
-
-                {/* Score Breakdown Grid */}
-                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-zinc-800 pt-3 text-xs sm:grid-cols-5">
-                  <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                    <div className="text-[9px] uppercase text-muted-foreground">Claim Checks</div>
-                    <div className="mt-1 text-violet-300">{evaluation.claimScore} / 30</div>
-                  </div>
-                  <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                    <div className="text-[9px] uppercase text-muted-foreground">Correlation</div>
-                    <div className="mt-1 text-violet-300">{evaluation.correlationScore} / 20</div>
-                  </div>
-                  <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                    <div className="text-[9px] uppercase text-muted-foreground">
-                      Citations & Rationale
-                    </div>
-                    <div className="mt-1 text-violet-300">{evaluation.citationScore} / 20</div>
-                  </div>
-                  <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                    <div className="text-[9px] uppercase text-muted-foreground">Credibility</div>
-                    <div className="mt-1 text-violet-300">{evaluation.credibilityScore} / 15</div>
-                  </div>
-                  <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                    <div className="text-[9px] uppercase text-muted-foreground">Next Steps</div>
-                    <div className="mt-1 text-violet-300">{evaluation.conferenceScore} / 15</div>
-                  </div>
-                </div>
-
-                {/* Evaluator Commentary */}
-                <div className="mt-3 border border-zinc-800 bg-black/60 p-3 text-xs leading-relaxed text-muted-foreground">
-                  <span className="font-mono text-[10px] font-bold uppercase text-violet-400">
-                    Lead Forensic Investigator Remarks:{" "}
-                  </span>
-                  {evaluation.isOptimalAccount ? (
-                    <span className="text-zinc-300">
-                      Superb witness interrogation analysis. You correctly separated Jonah Pike's
-                      honest analytical mistake regarding proxy telemetry from actual case evidence,
-                      recognized Elena Rostova's speculation regarding Mira Vance's intent, and
-                      anchored your findings in the verified automated cron and STS token logs.
-                    </span>
-                  ) : (
-                    <span className="text-amber-300">
-                      Investigative caution required: Concluding that Elena Rostova or Mira Vance
-                      stole the roadmap conflates opportunity and timing with confirmed data theft.
-                      Review the endpoint bindings on proxy traffic and the automated cron scheduler
-                      traces.
-                    </span>
-                  )}
-                </div>
-              </div>
+            {result && (
+              <StageResultPanel
+                stageNumber={4}
+                result={result}
+                areas={[
+                  { key: "claimScore", label: "Claim Checks", max: 30 },
+                  { key: "correlationScore", label: "Correlation", max: 20 },
+                  { key: "justificationScore", label: "Rationale", max: 10 },
+                  { key: "credibilityScore", label: "Credibility", max: 20 },
+                  { key: "conferenceScore", label: "Conference", max: 20 },
+                ]}
+              />
             )}
 
             {/* Action Bar */}
             <div className="mt-5 flex flex-wrap gap-3 border-t border-zinc-800 pt-4">
               <button
-                onClick={() => {
-                  setSubmitted(false);
-                  void submitConference();
-                }}
-                disabled={!isConferenceReady}
+                onClick={() => void submitConference()}
+                disabled={!isConferenceReady || submitting}
                 className="flex items-center gap-2 bg-violet-600 px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-violet-500 disabled:opacity-40"
               >
                 <Send className="h-4 w-4" />
-                CONVENE CASE CONFERENCE & RECORD FINDINGS
+                {submitting ? "CHECKING FINDINGS…" : "CONVENE CASE CONFERENCE & RECORD FINDINGS"}
               </button>
 
               <button
@@ -1215,14 +1115,8 @@ export function WitnessInvestigation({
               <ChevronLeft className="h-4 w-4" /> BACK TO CREDIBILITY
             </button>
 
-            {!done && submitted && (
-              <button
-                onClick={onComplete}
-                className="flex items-center gap-2 border border-violet-400 bg-violet-950/40 px-5 py-2.5 font-mono text-xs font-bold text-violet-300 transition-colors hover:bg-violet-900/60"
-              >
-                MARK STAGE 04 COMPLETE & UNLOCK STAGE 05
-                <ChevronRight className="h-4 w-4" />
-              </button>
+            {(done || submitted) && (
+              <ContinueButton label="CONTINUE TO STAGE 05: RESPONSE" onContinue={onContinue} />
             )}
           </div>
         </div>

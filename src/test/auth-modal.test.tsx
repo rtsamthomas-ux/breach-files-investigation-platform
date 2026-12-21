@@ -31,8 +31,8 @@ describe("AuthModal — Participant Self-Registration, Login & Password Reset", 
 
     render(<AuthModal user={null} onAuthChange={vi.fn()} onClose={vi.fn()} />);
 
-    expect(screen.getByText(/DATABASE CREDENTIALS PENDING/i)).toBeInTheDocument();
-    expect(screen.getByText(/Offline Investigator Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/SIGN-IN UNAVAILABLE/i)).toBeInTheDocument();
+    expect(screen.getByText(/progress is kept on this device/i)).toBeInTheDocument();
   });
 
   it("supports participant self-registration with callsign, email, and password", async () => {
