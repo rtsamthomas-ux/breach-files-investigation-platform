@@ -34,7 +34,9 @@ export function AuthModal({ user, onAuthChange, onClose, initialMode = "signin" 
   // Move focus into the dialog when it opens and give it back when it closes.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const first = dialogRef.current?.querySelector<HTMLElement>("input, button");
+    const first =
+      dialogRef.current?.querySelector<HTMLElement>("input") ??
+      dialogRef.current?.querySelector<HTMLElement>("button");
     first?.focus();
     return () => previous?.focus?.();
   }, []);
