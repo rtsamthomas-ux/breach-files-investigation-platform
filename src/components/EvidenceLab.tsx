@@ -163,7 +163,8 @@ export function EvidenceLab({
   const missingPhases = [
     !isPhaseAComplete && `classify all ${STAGE3_ARTIFACTS.length} artifacts (Phase 1)`,
     !isPhaseBComplete && "record at least 2 integrity comparisons (Phase 2)",
-    !isPhaseCComplete && "assess all 4 claims with citations (Phase 3)",
+    !isPhaseCComplete &&
+      "give all 4 claims a status, at least one cited artifact and a justification of 15 or more characters (Phase 3)",
     !isVerdictDrafted && "complete every verdict field (Phase 4)",
   ].filter((item): item is string => Boolean(item));
 
@@ -295,7 +296,7 @@ export function EvidenceLab({
               <Binary className="h-5 w-5 animate-pulse" />
             </div>
             <div>
-              <div className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">
+              <div className="font-mono text-[11px] uppercase tracking-widest text-cyan-400">
                 FORENSIC EVIDENCE LABORATORY // CASE BF-007
               </div>
               <h2 className="font-mono text-xl font-bold tracking-wide text-foreground">
@@ -372,7 +373,7 @@ export function EvidenceLab({
                     <span className="h-2 w-2 rounded-full border border-zinc-600" />
                   )}
                 </div>
-                <span className="mt-1 font-mono text-[10px] text-muted-foreground">
+                <span className="mt-1 font-mono text-[11px] text-muted-foreground">
                   {phase.desc}
                 </span>
               </button>
@@ -427,7 +428,7 @@ export function EvidenceLab({
                 <button
                   key={type}
                   onClick={() => setIntakeFilter(type)}
-                  className={`border px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                  className={`border px-2 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                     intakeFilter === type
                       ? "border-cyan-500 bg-cyan-500/10 text-cyan-400"
                       : "border-zinc-800 text-muted-foreground hover:border-zinc-700"
@@ -463,21 +464,21 @@ export function EvidenceLab({
                             <span className="font-mono text-xs font-bold text-cyan-400">
                               {art.id}
                             </span>
-                            <span className="border border-zinc-700 px-1 py-0.2 font-mono text-[9px] text-muted-foreground uppercase">
+                            <span className="border border-zinc-700 px-1 py-0.2 font-mono text-[10px] text-muted-foreground uppercase">
                               {art.type}
                             </span>
                           </div>
                           <div className="mt-1 font-mono text-xs font-semibold text-foreground">
                             {art.title}
                           </div>
-                          <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                             {art.filename} • {art.timestamp}
                           </div>
                         </div>
 
                         {currentClass ? (
                           <span
-                            className={`border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider ${
+                            className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
                               currentClass === "original"
                                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
                                 : currentClass === "working_copy"
@@ -496,7 +497,7 @@ export function EvidenceLab({
                                   : "Unrelated"}
                           </span>
                         ) : (
-                          <span className="border border-dashed border-zinc-700 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500">
+                          <span className="border border-dashed border-zinc-700 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                             Unclassified
                           </span>
                         )}
@@ -526,7 +527,7 @@ export function EvidenceLab({
 
                 <div className="mt-4 grid grid-cols-2 gap-px border border-zinc-800 bg-zinc-800 text-xs">
                   <div className="bg-zinc-900/90 p-3">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                       Acquisition / Event Time
                     </span>
                     <div className="mt-1 font-mono text-foreground">
@@ -534,7 +535,7 @@ export function EvidenceLab({
                     </div>
                   </div>
                   <div className="bg-zinc-900/90 p-3">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                       Byte Size
                     </span>
                     <div className="mt-1 font-mono text-foreground">
@@ -544,14 +545,14 @@ export function EvidenceLab({
                     </div>
                   </div>
                   <div className="col-span-2 bg-zinc-900/90 p-3">
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                       Source System / Collector Host
                     </span>
                     <div className="mt-1 font-mono text-foreground">{selectedArtifact.source}</div>
                   </div>
                   {selectedArtifact.sha256Digest && (
                     <div className="col-span-2 bg-zinc-900/90 p-3">
-                      <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                         SHA-256 Cryptographic Digest
                       </span>
                       <div className="mt-1 break-all font-mono text-[11px] text-cyan-300">
@@ -561,7 +562,7 @@ export function EvidenceLab({
                   )}
                   {selectedArtifact.custodySignature && (
                     <div className="col-span-2 bg-zinc-900/90 p-3">
-                      <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                         Custody Token & Digital Signature
                       </span>
                       <div className="mt-1 font-mono text-xs text-emerald-400">
@@ -572,7 +573,7 @@ export function EvidenceLab({
                 </div>
 
                 <div className="mt-4 space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  <div className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
                     Technical Specifications
                   </div>
                   <p className="text-xs leading-relaxed text-zinc-300">
@@ -582,7 +583,7 @@ export function EvidenceLab({
 
                 {/* Classification Decision Actions */}
                 <div className="mt-5 border-t border-zinc-800 pt-4">
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
                     Record Forensic Classification for {selectedArtifact.id}:
                   </span>
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -624,7 +625,7 @@ export function EvidenceLab({
                           }`}
                         >
                           <span className="font-mono text-xs font-bold">{btn.label}</span>
-                          <span className="text-[10px] text-muted-foreground">{btn.desc}</span>
+                          <span className="text-[11px] text-muted-foreground">{btn.desc}</span>
                         </button>
                       );
                     })}
@@ -639,7 +640,7 @@ export function EvidenceLab({
                         setSlotAId(selectedArtifact.id);
                         setActivePhase("integrity");
                       }}
-                      className="border border-cyan-500/40 px-3 py-1 font-mono text-[10px] text-cyan-400 hover:bg-cyan-500/10"
+                      className="border border-cyan-500/40 px-3 py-1 font-mono text-[11px] text-cyan-400 hover:bg-cyan-500/10"
                     >
                       Load into Comparison Slot A
                     </button>
@@ -648,7 +649,7 @@ export function EvidenceLab({
                         setSlotBId(selectedArtifact.id);
                         setActivePhase("integrity");
                       }}
-                      className="border border-zinc-700 px-3 py-1 font-mono text-[10px] text-zinc-300 hover:bg-zinc-800"
+                      className="border border-zinc-700 px-3 py-1 font-mono text-[11px] text-zinc-300 hover:bg-zinc-800"
                     >
                       Load into Comparison Slot B
                     </button>
@@ -687,36 +688,36 @@ export function EvidenceLab({
 
             {/* Quick-Load Preset Pairs */}
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-3">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                 Load Standard Verification Pairs:
               </span>
               <button
                 onClick={() => loadPresetPair("ART-ACQ-301", "ART-EXP-302")}
-                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-cyan-300 hover:border-cyan-500"
+                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[11px] text-cyan-300 hover:border-cyan-500"
               >
                 Staged Archive vs Manifest (target digest corroboration)
               </button>
               <button
                 onClick={() => loadPresetPair("ART-ACQ-301", "ART-VER-307")}
-                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-emerald-300 hover:border-emerald-500"
+                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[11px] text-emerald-300 hover:border-emerald-500"
               >
                 Primary Image vs Independent Verify
               </button>
               <button
                 onClick={() => loadPresetPair("ART-ACQ-301", "ART-WRK-304")}
-                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-amber-300 hover:border-amber-500"
+                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[11px] text-amber-300 hover:border-amber-500"
               >
                 Staged Image vs Analyst Copy
               </button>
               <button
                 onClick={() => loadPresetPair("ART-ACQ-301", "ART-DUP-305")}
-                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-rose-300 hover:border-rose-500"
+                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[11px] text-rose-300 hover:border-rose-500"
               >
                 Staged Image vs Marketing Decoy
               </button>
               <button
                 onClick={() => loadPresetPair("ART-ACQ-301", "ART-OBJ-303")}
-                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-indigo-300 hover:border-indigo-500"
+                className="border border-zinc-700 bg-black/40 px-2.5 py-1 font-mono text-[11px] text-indigo-300 hover:border-indigo-500"
               >
                 Staged Image vs Raw Vault Object
               </button>
@@ -761,7 +762,7 @@ export function EvidenceLab({
 
                   <div className="grid grid-cols-2 gap-2 border border-zinc-800 bg-zinc-900/60 p-2 text-xs">
                     <div>
-                      <span className="font-mono text-[9px] uppercase text-muted-foreground">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
                         Reported Size
                       </span>
                       <div className="font-mono text-foreground">
@@ -771,7 +772,7 @@ export function EvidenceLab({
                       </div>
                     </div>
                     <div>
-                      <span className="font-mono text-[9px] uppercase text-muted-foreground">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
                         Algorithm
                       </span>
                       <div className="font-mono text-foreground">
@@ -781,7 +782,7 @@ export function EvidenceLab({
                   </div>
 
                   <div className="border border-zinc-800 bg-black/60 p-2.5">
-                    <span className="font-mono text-[9px] uppercase text-muted-foreground">
+                    <span className="font-mono text-[10px] uppercase text-muted-foreground">
                       SHA-256 Digest
                     </span>
                     <div className="mt-1 break-all font-mono text-[11px] text-cyan-300">
@@ -832,7 +833,7 @@ export function EvidenceLab({
 
                   <div className="grid grid-cols-2 gap-2 border border-zinc-800 bg-zinc-900/60 p-2 text-xs">
                     <div>
-                      <span className="font-mono text-[9px] uppercase text-muted-foreground">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
                         Reported Size
                       </span>
                       <div className="font-mono text-foreground">
@@ -842,7 +843,7 @@ export function EvidenceLab({
                       </div>
                     </div>
                     <div>
-                      <span className="font-mono text-[9px] uppercase text-muted-foreground">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
                         Algorithm
                       </span>
                       <div className="font-mono text-foreground">
@@ -852,7 +853,7 @@ export function EvidenceLab({
                   </div>
 
                   <div className="border border-zinc-800 bg-black/60 p-2.5">
-                    <span className="font-mono text-[9px] uppercase text-muted-foreground">
+                    <span className="font-mono text-[10px] uppercase text-muted-foreground">
                       SHA-256 Digest
                     </span>
                     <div className="mt-1 break-all font-mono text-[11px] text-zinc-300">
@@ -906,19 +907,19 @@ export function EvidenceLab({
               {/* Byte Delta Analysis */}
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                 <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                  <div className="text-[9px] text-muted-foreground">Slot A Size</div>
+                  <div className="text-[10px] text-muted-foreground">Slot A Size</div>
                   <div className="text-foreground">
                     {slotAArtifact.sizeBytes ? `${slotAArtifact.sizeBytes} B` : "N/A"}
                   </div>
                 </div>
                 <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                  <div className="text-[9px] text-muted-foreground">Slot B Size</div>
+                  <div className="text-[10px] text-muted-foreground">Slot B Size</div>
                   <div className="text-foreground">
                     {slotBArtifact.sizeBytes ? `${slotBArtifact.sizeBytes} B` : "N/A"}
                   </div>
                 </div>
                 <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                  <div className="text-[9px] text-muted-foreground">Size Delta</div>
+                  <div className="text-[10px] text-muted-foreground">Size Delta</div>
                   <div
                     className={
                       slotAArtifact.sizeBytes && slotBArtifact.sizeBytes
@@ -934,7 +935,7 @@ export function EvidenceLab({
                   </div>
                 </div>
                 <div className="border border-zinc-800 bg-black/40 p-2 font-mono">
-                  <div className="text-[9px] text-muted-foreground">Name Comparison</div>
+                  <div className="text-[10px] text-muted-foreground">Name Comparison</div>
                   <div className="text-foreground">
                     {slotAArtifact.filename === slotBArtifact.filename
                       ? "Identical Filename"
@@ -1023,7 +1024,7 @@ export function EvidenceLab({
               <span className="font-mono text-xs font-bold text-foreground">
                 VERIFIED COMPARISON LEDGER ({comparisonsLedger.length} RECORDED)
               </span>
-              <span className="font-mono text-[10px] text-muted-foreground">
+              <span className="font-mono text-[11px] text-muted-foreground">
                 Minimum 2 distinct comparisons required
               </span>
             </div>
@@ -1041,7 +1042,7 @@ export function EvidenceLab({
                           {c.slotAId} ↔ {c.slotBId}
                         </span>
                         <span
-                          className={`border px-1.5 py-0.2 font-mono text-[9px] uppercase ${
+                          className={`border px-1.5 py-0.2 font-mono text-[10px] uppercase ${
                             c.verdict === "identical"
                               ? "border-emerald-500/40 text-emerald-400"
                               : c.verdict === "different"
@@ -1051,7 +1052,7 @@ export function EvidenceLab({
                         >
                           {c.verdict}
                         </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="font-mono text-[11px] text-muted-foreground">
                           {c.timestamp}
                         </span>
                       </div>
@@ -1171,7 +1172,7 @@ export function EvidenceLab({
 
                   {/* Supporting Evidence Tag Selector */}
                   <div className="mt-3">
-                    <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+                    <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
                       <span>ATTACH CORROBORATING ARTIFACT IDS:</span>
                       <span className="text-cyan-400">
                         {current.citedArtifacts.length} Selected
@@ -1184,7 +1185,7 @@ export function EvidenceLab({
                           <button
                             key={art.id}
                             onClick={() => toggleClaimCitation(claim.id, art.id)}
-                            className={`border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                            className={`border px-2 py-0.5 font-mono text-[11px] transition-colors ${
                               isCited
                                 ? "border-cyan-400 bg-cyan-950 text-cyan-300"
                                 : "border-zinc-800 bg-zinc-900/60 text-muted-foreground hover:border-zinc-700"
@@ -1256,25 +1257,25 @@ export function EvidenceLab({
           {/* Pre-Submission Review Summary Cards */}
           <div className="grid grid-cols-2 gap-2 border border-zinc-800 bg-zinc-950 p-3 text-xs md:grid-cols-4">
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">
+              <span className="text-[10px] uppercase text-muted-foreground">
                 Classified Artifacts
               </span>
               <div className="mt-0.5 text-cyan-300">{totalClassified} of 14</div>
             </div>
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">
+              <span className="text-[10px] uppercase text-muted-foreground">
                 Integrity Comparisons
               </span>
               <div className="mt-0.5 text-cyan-300">{comparisonsLedger.length} Recorded</div>
             </div>
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">Evaluated Claims</span>
+              <span className="text-[10px] uppercase text-muted-foreground">Evaluated Claims</span>
               <div className="mt-0.5 text-cyan-300">
                 {Object.values(claimAssessments).filter((c) => c.status !== "").length} of 4
               </div>
             </div>
             <div className="border border-zinc-800/80 bg-zinc-900/40 p-2 font-mono">
-              <span className="text-[9px] uppercase text-muted-foreground">Verdict Readiness</span>
+              <span className="text-[10px] uppercase text-muted-foreground">Verdict Readiness</span>
               <div
                 className={canSubmitFindings ? "mt-0.5 text-emerald-400" : "mt-0.5 text-amber-400"}
               >
@@ -1287,7 +1288,7 @@ export function EvidenceLab({
           <div className="border border-cyan-500/30 bg-zinc-950 p-5 space-y-4">
             {/* 01: Strongest Supported Finding */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-cyan-400">
                 01 / Strongest Defensible Finding About the Artifact Corpus
               </label>
               <select
@@ -1306,7 +1307,7 @@ export function EvidenceLab({
 
             {/* 02: Most Consequential Limitation */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-cyan-400">
                 02 / Most Consequential Evidence Limitation or Ambiguity
               </label>
               <select
@@ -1325,7 +1326,7 @@ export function EvidenceLab({
 
             {/* 03: Primary Supporting Artifact Citations */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between font-mono text-[10px]">
+              <div className="flex items-center justify-between font-mono text-[11px]">
                 <span className="uppercase tracking-widest text-cyan-400">
                   03 / Core Supporting Artifact IDs (Select 3+)
                 </span>
@@ -1353,7 +1354,7 @@ export function EvidenceLab({
 
             {/* 04: Alternative Interpretation & Forensic Nuance */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-cyan-400">
                 04 / Alternative Explanation & Forensic Nuance
               </label>
               <textarea
@@ -1363,14 +1364,14 @@ export function EvidenceLab({
                 placeholder="Explain an alternative interpretation (e.g. why package staging could occur without successful external egress, or why working copy hashes change benignly)..."
                 className="w-full resize-y border border-zinc-800 bg-black p-3 font-mono text-xs text-foreground outline-none focus:border-cyan-500"
               />
-              <span className="font-mono text-[9px] text-muted-foreground">
+              <span className="font-mono text-[10px] text-muted-foreground">
                 Minimum 30 characters required.
               </span>
             </div>
 
             {/* 05: Next High-Impact Verification Step */}
             <div className="space-y-1.5">
-              <label className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">
+              <label className="font-mono text-[11px] uppercase tracking-widest text-cyan-400">
                 05 / Next High-Impact Forensic Verification Step
               </label>
               <select

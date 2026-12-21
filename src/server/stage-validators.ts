@@ -3,7 +3,7 @@ import type { IncidentResponseState } from "../lib/stage5-response";
 import { STAGE1_KEY, STAGE2_KEY, STAGE3_KEY } from "./answer-keys";
 import { calculateStage4Score, type Stage4ScoringPayload } from "./scoring/stage4";
 import { calculateIncidentResponseScore, isStage5Passing } from "./scoring/stage5";
-import { citedIds, isMeaningfulText } from "./text-quality";
+import { assertsUnprovenIntent, citedIds, isMeaningfulText } from "./text-quality";
 
 // ============================================================================
 // AUTHORITATIVE SERVER-SIDE VALIDATION & SCORING FOR STAGES 1 TO 5
@@ -88,11 +88,19 @@ export function validateStage1(payload: Stage1Payload): StageValidationResult {
     0,
     Math.min(30, supporting.length * 6 + limitation.length * 6) - distractors.length * 5,
   );
-  const writtenScore =
+  const overclaimsIntent = assertsUnprovenIntent(
+    safePayload.alternative,
+    safePayload.nextEvidence,
+    reasoning,
+  );
+  const writtenScore = Math.max(
+    0,
     (alternativeOk ? 10 : 0) +
-    (nextStepOk ? 10 : 0) +
-    (reasoningOk ? 10 : 0) +
-    (reasoningOk && reasoningCitesEvidence ? 10 : 0);
+      (nextStepOk ? 10 : 0) +
+      (reasoningOk ? 10 : 0) +
+      (reasoningOk && reasoningCitesEvidence ? 10 : 0) -
+      (overclaimsIntent ? 15 : 0),
+  );
   const score = Math.min(100, conclusionScore + evidenceScore + writtenScore);
 
   const passed =
@@ -126,6 +134,11 @@ export function validateStage1(payload: Stage1Payload): StageValidationResult {
     feedback.push("Write each explanation in full sentences that refer to the case evidence.");
   } else if (!reasoningCitesEvidence) {
     feedback.push("Reference at least two relevant record IDs inside your reasoning.");
+  }
+  if (overclaimsIntent) {
+    feedback.push(
+      "Your report states someone's intent as fact. The records show activity, not motive, so describe intent as unknown.",
+    );
   }
 
   return {
@@ -193,11 +206,20 @@ export function validateStage2(payload: Stage2Payload): StageValidationResult {
   const alternativeOk = isMeaningfulText(safePayload.alternative, 30);
   const nextEvidenceOk = isMeaningfulText(safePayload.nextEvidence, 30);
   const reasoningOk = isMeaningfulText(safePayload.reasoning, 50);
-  const writtenScore =
+  const overclaimsIntent = assertsUnprovenIntent(
+    safePayload.establishedVsUnknown,
+    safePayload.alternative,
+    safePayload.nextEvidence,
+    safePayload.reasoning,
+  );
+  const writtenScore = Math.max(
+    0,
     (establishedOk ? 8 : 0) +
-    (alternativeOk ? 8 : 0) +
-    (nextEvidenceOk ? 7 : 0) +
-    (reasoningOk ? 7 : 0);
+      (alternativeOk ? 8 : 0) +
+      (nextEvidenceOk ? 7 : 0) +
+      (reasoningOk ? 7 : 0) -
+      (overclaimsIntent ? 15 : 0),
+  );
 
   const score = Math.min(
     100,
@@ -236,6 +258,11 @@ export function validateStage2(payload: Stage2Payload): StageValidationResult {
   }
   if (!establishedOk || !alternativeOk || !nextEvidenceOk || !reasoningOk) {
     feedback.push("Write each explanation in full sentences that refer to the case evidence.");
+  }
+  if (overclaimsIntent) {
+    feedback.push(
+      "Your report states someone's intent as fact. No access record proves motive, so describe it as unknown.",
+    );
   }
 
   return {
@@ -337,15 +364,16 @@ export function validateStage3(payload: Stage3Payload): StageValidationResult {
       isPair(c, "ART-ACQ-301", "ART-WRK-304") &&
       (c.relation === "different" || c.relation === "altered_metadata"),
   );
-  const hasIncomparableDecoy = comparisonsLedger.some(
+  const hasDecoyDistinguished = comparisonsLedger.some(
     (c) =>
       (c.artifactA === "ART-DUP-305" || c.artifactB === "ART-DUP-305") &&
-      c.relation === "incomparable",
+      // The decoy has a different digest and size, so "different" is a correct reading too.
+      (c.relation === "incomparable" || c.relation === "different"),
   );
   let integrityScore = 0;
   if (hasDigestCorroboration) integrityScore += 10;
   if (hasWorkingCopyDifference) integrityScore += 10;
-  if (hasIncomparableDecoy || uniqueComparisons.size >= 3) integrityScore += 5;
+  if (hasDecoyDistinguished || uniqueComparisons.size >= 3) integrityScore += 5;
 
   // 3. Claims (max 20)
   const correctClaims = INVESTIGATIVE_CLAIMS.filter(

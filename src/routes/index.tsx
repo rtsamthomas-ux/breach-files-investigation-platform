@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { describeSubmission } from "../lib/stage-result";
+import { describeSubmission, needsChars } from "../lib/stage-result";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AccessInvestigation } from "../components/AccessInvestigation";
 import { EvidenceLab } from "../components/EvidenceLab";
@@ -8,6 +8,7 @@ import { IncidentResponse } from "../components/IncidentResponse";
 import { LeaderboardView } from "../components/LeaderboardView";
 import {
   ContinueButton,
+  MissingRequirements,
   StageResultPanel,
   type StageCompleteHandler,
   type StageResult,
@@ -16,6 +17,7 @@ import { AuthModal } from "../components/AuthModal";
 import { getSupabaseClient } from "../lib/supabase-client";
 import { submitStageServerFn } from "../api/submissions";
 import { getCompletedStagePrefix } from "../lib/stage-progress";
+import { markStarted } from "../lib/stage-scores";
 import type { IncidentResponseState } from "../lib/stage5-response";
 import {
   LayoutDashboard,
@@ -43,6 +45,8 @@ import {
   Trophy,
   User as UserIcon,
   ShieldCheck,
+  Layers,
+  Clock,
 } from "lucide-react";
 
 const AdminPortal = lazy(() =>
@@ -63,7 +67,19 @@ export const Route = createFileRoute("/")({
         content: "Investigate the Glasshouse Incident at NovaCorp.",
       },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      {
+        property: "og:image",
+        content: "https://breach-files-investigation-platform.vercel.app/og-image.png",
+      },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:url", content: "https://breach-files-investigation-platform.vercel.app/" },
+      { name: "twitter:card", content: "summary_large_image" },
+      {
+        name: "twitter:image",
+        content: "https://breach-files-investigation-platform.vercel.app/og-image.png",
+      },
+      { name: "theme-color", content: "#0a100d" },
     ],
   }),
   validateSearch: (search: Record<string, unknown>): { view?: string } =>
@@ -476,6 +492,11 @@ function Dashboard() {
   const requestedStage = STAGES.find((stage) => stage.key === view);
   const activeStage = requestedStage && unlocked(requestedStage.id) ? requestedStage : undefined;
 
+  // Start the clock the first time a player opens a stage.
+  useEffect(() => {
+    if (activeStage) markStarted();
+  }, [activeStage]);
+
   const handleStageComplete = (stageId: number, completedStages?: number[]) => {
     const serverPrefix = completedStages ? getCompletedStagePrefix(completedStages).length : 0;
     setCompleted((value) => Math.max(value, serverPrefix, stageId <= value + 1 ? stageId : value));
@@ -523,7 +544,7 @@ function Dashboard() {
           ))}
         </nav>
 
-        <div className="hidden border-t border-sidebar-border p-4 font-mono text-[10px] uppercase tracking-widest text-muted-foreground md:block">
+        <div className="hidden border-t border-sidebar-border p-4 font-mono text-[11px] uppercase tracking-widest text-muted-foreground md:block">
           Forensics Terminal v0.3
         </div>
       </aside>
@@ -569,7 +590,10 @@ function Dashboard() {
               >
                 <ArrowLeft className="h-3 w-3" /> BACK TO OVERVIEW
               </button>
-              <LeaderboardView />
+              <LeaderboardView
+                currentUsername={user?.username}
+                onSignIn={() => setShowAuthModal(true)}
+              />
             </div>
           ) : view === "admin" && user?.role === "admin" ? (
             <Suspense
@@ -598,7 +622,16 @@ function Dashboard() {
               onContinue={() => continueFrom(activeStage.id)}
             />
           ) : (
-            <Overview completed={completed} unlocked={unlocked} open={open} />
+            <Overview
+              completed={completed}
+              unlocked={unlocked}
+              open={open}
+              signedIn={Boolean(user)}
+              onSignIn={() => setShowAuthModal(true)}
+              {...(requestedStage && !unlocked(requestedStage.id)
+                ? { lockedStage: requestedStage }
+                : {})}
+            />
           )}
         </main>
 
@@ -688,13 +721,97 @@ function Overview({
   completed,
   unlocked,
   open,
+  signedIn,
+  onSignIn,
+  lockedStage,
 }: {
   completed: number;
   unlocked: (id: number) => boolean;
   open: (view: View) => void;
+  signedIn: boolean;
+  onSignIn: () => void;
+  lockedStage?: Stage;
 }) {
+  const nextStage = STAGES[Math.min(completed, STAGES.length - 1)]!;
+  const finished = completed >= STAGES.length;
+  const startLabel = finished
+    ? "Review the final report"
+    : completed === 0
+      ? "Start the investigation"
+      : `Continue with stage ${String(nextStage.id).padStart(2, "0")}`;
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      {lockedStage && (
+        <div
+          role="status"
+          className="flex items-start gap-3 border border-warning/40 bg-warning/5 p-4 text-sm"
+        >
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <p>
+            <span className="font-semibold text-foreground">{lockedStage.title} is locked.</span>{" "}
+            <span className="text-muted-foreground">
+              Pass stage {String(lockedStage.id - 1).padStart(2, "0")} first. Each stage unlocks
+              when the one before it is passed.
+            </span>
+          </p>
+        </div>
+      )}
+
+      <section className="border border-primary/30 bg-card p-6">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-2xl">
+            <div className="font-mono text-xs tracking-widest text-primary">HOW IT WORKS</div>
+            <h2 className="mt-2 text-xl font-semibold">
+              You are the lead investigator. Work out what really happened, and prove it.
+            </h2>
+            <ul className="mt-4 grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
+              <li className="flex gap-2">
+                <Layers className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>Five stages, each unlocked when you pass the one before it.</span>
+              </li>
+              <li className="flex gap-2">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>About 30 to 45 minutes in total. Your progress is saved as you go.</span>
+              </li>
+              <li className="flex gap-2">
+                <Target className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>
+                  Pass with 60 or more points and the right key call. Cite evidence; don&apos;t
+                  guess at motives.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <Trophy className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span>
+                  {signedIn ? (
+                    "You're signed in, so your scores go to the leaderboard."
+                  ) : (
+                    <>
+                      Play without an account, or{" "}
+                      <button
+                        onClick={onSignIn}
+                        className="text-primary underline underline-offset-2 hover:text-primary/80"
+                      >
+                        sign in
+                      </button>{" "}
+                      to join the leaderboard.
+                    </>
+                  )}
+                </span>
+              </li>
+            </ul>
+          </div>
+          <button
+            onClick={() => open(finished ? "response" : nextStage.key)}
+            className="flex shrink-0 items-center justify-center gap-2 bg-primary px-6 py-3 font-mono text-sm font-bold tracking-wider text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            {startLabel}
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      </section>
+
       <section className="border border-border bg-card p-6">
         <div className="mb-1 font-mono text-xs tracking-widest text-warning">
           CASE 07 - BRIEFING
@@ -710,7 +827,7 @@ function Overview({
             ["Incident time", "09:40 UTC"],
           ].map(([label, value]) => (
             <div key={label} className="bg-card px-4 py-3">
-              <dt className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              <dt className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
                 {label}
               </dt>
               <dd
@@ -801,7 +918,7 @@ function Overview({
               ))}
             </div>
 
-            <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+            <p className="mt-2 font-mono text-[11px] text-muted-foreground">
               Counts are simulated case data.
             </p>
           </div>
@@ -1010,7 +1127,7 @@ function NetworkInvestigation({
               build a defensible timeline, and submit your assessment. Do not treat correlation as
               proof of causation.
             </p>
-            <div className="mt-4 flex flex-wrap gap-2 font-mono text-[10px] tracking-widest">
+            <div className="mt-4 flex flex-wrap gap-2 font-mono text-[11px] tracking-widest">
               <span className="border border-primary/40 px-2 py-1 text-primary">CASE BF-007</span>
               <span className="border border-border px-2 py-1 text-muted-foreground">
                 15 RECORDS
@@ -1021,7 +1138,7 @@ function NetworkInvestigation({
             </div>
           </div>
           <div className="min-w-32 border border-border bg-background p-3">
-            <div className="font-mono text-[10px] tracking-widest text-muted-foreground">
+            <div className="font-mono text-[11px] tracking-widest text-muted-foreground">
               BOOKMARKED
             </div>
             <div className="mt-1 font-mono text-2xl text-primary">
@@ -1032,7 +1149,7 @@ function NetworkInvestigation({
         </div>
       </Panel>
 
-      <div className="grid gap-5 xl:grid-cols-[1.05fr_1fr]">
+      <div className="grid items-start gap-5 lg:grid-cols-[1.05fr_1fr]">
         <Panel title="Evidence Vault" icon={FileSearch}>
           <div className="space-y-3">
             <div className="relative">
@@ -1051,7 +1168,7 @@ function NetworkInvestigation({
                 <button
                   key={item}
                   onClick={() => setCategory(item)}
-                  className={`border px-2 py-1.5 font-mono text-[10px] tracking-wider ${
+                  className={`border px-2 py-1.5 font-mono text-[11px] tracking-wider ${
                     category === item
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border text-muted-foreground hover:border-primary/50"
@@ -1064,7 +1181,7 @@ function NetworkInvestigation({
 
             <button
               onClick={() => setShowBookmarkedOnly((value) => !value)}
-              className={`flex items-center gap-2 border px-3 py-2 font-mono text-[10px] tracking-wider ${
+              className={`flex items-center gap-2 border px-3 py-2 font-mono text-[11px] tracking-wider ${
                 showBookmarkedOnly
                   ? "border-primary text-primary"
                   : "border-border text-muted-foreground"
@@ -1074,7 +1191,7 @@ function NetworkInvestigation({
               {showBookmarkedOnly ? "SHOW ALL RECORDS" : "BOOKMARKS ONLY"}
             </button>
 
-            <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+            <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
               <span>{filteredEvidence.length} RECORDS MATCH</span>
               <span>UTC / READ-ONLY</span>
             </div>
@@ -1096,10 +1213,10 @@ function NetworkInvestigation({
                           <span className="font-mono text-xs font-bold text-primary">
                             {record.id}
                           </span>
-                          <span className="border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                          <span className="border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                             {record.category}
                           </span>
-                          <span className="font-mono text-[10px] text-muted-foreground">
+                          <span className="font-mono text-[11px] text-muted-foreground">
                             {record.time}
                           </span>
                         </div>
@@ -1134,7 +1251,7 @@ function NetworkInvestigation({
               </div>
               <button
                 onClick={() => toggleBookmark(selectedRecord.id)}
-                className="flex items-center gap-2 border border-border px-3 py-2 font-mono text-[10px] tracking-wider hover:border-primary"
+                className="flex items-center gap-2 border border-border px-3 py-2 font-mono text-[11px] tracking-wider hover:border-primary"
               >
                 {bookmarks.includes(selectedRecord.id) ? (
                   <BookmarkCheck className="h-4 w-4 text-primary" />
@@ -1149,7 +1266,7 @@ function NetworkInvestigation({
               <Metadata label="Timestamp" value={`${selectedRecord.time} UTC`} />
               <Metadata label="Record type" value={selectedRecord.category} />
               <div className="col-span-2 bg-background p-3">
-                <div className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                   Source
                 </div>
                 <div className="mt-1 text-xs">{selectedRecord.source}</div>
@@ -1157,7 +1274,7 @@ function NetworkInvestigation({
             </div>
 
             <div className="mt-4">
-              <div className="font-mono text-[10px] tracking-widest text-muted-foreground">
+              <div className="font-mono text-[11px] tracking-widest text-muted-foreground">
                 FULL RECORD
               </div>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
@@ -1169,7 +1286,7 @@ function NetworkInvestigation({
               {selectedRecord.tags.map((tag) => (
                 <span
                   key={tag}
-                  className="border border-border px-2 py-1 font-mono text-[9px] text-muted-foreground"
+                  className="border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground"
                 >
                   {tag}
                 </span>
@@ -1199,7 +1316,7 @@ function NetworkInvestigation({
             </p>
 
             <div className="mt-4 flex items-center justify-between">
-              <span className="font-mono text-[10px] tracking-widest text-muted-foreground">
+              <span className="font-mono text-[11px] tracking-widest text-muted-foreground">
                 YOUR TIMELINE
               </span>
               <span className="font-mono text-xs text-primary">
@@ -1212,7 +1329,7 @@ function NetworkInvestigation({
                 {timelineRecords.map((record, index) => (
                   <div key={record.id} className="flex items-start gap-3">
                     <div className="flex flex-col items-center">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/50 font-mono text-[10px] text-primary">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/50 font-mono text-[11px] text-primary">
                         {index + 1}
                       </span>
                       {index < timelineRecords.length - 1 && (
@@ -1220,7 +1337,7 @@ function NetworkInvestigation({
                       )}
                     </div>
                     <div className="min-w-0 flex-1 border border-border bg-background p-2.5">
-                      <div className="font-mono text-[10px] text-primary">
+                      <div className="font-mono text-[11px] text-primary">
                         {record.time} - {record.id}
                       </div>
                       <div className="mt-1 text-xs font-semibold">{record.title}</div>
@@ -1236,7 +1353,7 @@ function NetworkInvestigation({
                 ))}
                 <button
                   onClick={timelineAsEvidence}
-                  className="mt-2 w-full border border-primary/50 px-3 py-2 font-mono text-[10px] tracking-wider text-primary transition-colors hover:bg-primary/10"
+                  className="mt-2 w-full border border-primary/50 px-3 py-2 font-mono text-[11px] tracking-wider text-primary transition-colors hover:bg-primary/10"
                 >
                   ADD TIMELINE IDS TO REPORT EVIDENCE
                 </button>
@@ -1267,7 +1384,7 @@ function NetworkInvestigation({
           <div className="space-y-2">
             <label
               htmlFor="network-finding"
-              className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+              className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
             >
               01 / Primary conclusion
             </label>
@@ -1289,7 +1406,7 @@ function NetworkInvestigation({
           <div className="space-y-2">
             <label
               htmlFor="network-evidence-ids"
-              className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+              className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
             >
               02 / Evidence IDs
             </label>
@@ -1300,7 +1417,7 @@ function NetworkInvestigation({
               placeholder="Example: DOC-06, EXP-09, NET-10"
               className="w-full border border-border bg-background p-3 text-sm outline-none focus:border-primary"
             />
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground">
               Separate IDs with commas or spaces. Explain their significance below.
             </p>
           </div>
@@ -1308,7 +1425,7 @@ function NetworkInvestigation({
           <div className="space-y-2">
             <label
               htmlFor="network-alternative"
-              className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+              className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
             >
               03 / Alternative explanation
             </label>
@@ -1320,13 +1437,13 @@ function NetworkInvestigation({
               placeholder="What is another plausible explanation for the observed activity? Which facts support or weaken it?"
               className="w-full resize-y border border-border bg-background p-3 text-sm leading-relaxed outline-none focus:border-primary"
             />
-            <p className="text-[10px] text-muted-foreground">Minimum 20 characters.</p>
+            <p className="text-[11px] text-muted-foreground">Minimum 20 characters.</p>
           </div>
 
           <div className="space-y-2">
             <label
               htmlFor="network-next-evidence"
-              className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+              className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
             >
               04 / Next evidence request
             </label>
@@ -1338,13 +1455,13 @@ function NetworkInvestigation({
               placeholder="Name the specific log, artifact, or corroboration you would request next, and why."
               className="w-full resize-y border border-border bg-background p-3 text-sm leading-relaxed outline-none focus:border-primary"
             />
-            <p className="text-[10px] text-muted-foreground">Minimum 20 characters.</p>
+            <p className="text-[11px] text-muted-foreground">Minimum 20 characters.</p>
           </div>
 
           <div className="space-y-2 md:col-span-2">
             <label
               htmlFor="network-reasoning"
-              className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+              className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
             >
               05 / Reasoning and timeline
             </label>
@@ -1356,7 +1473,7 @@ function NetworkInvestigation({
               placeholder="Connect the records in sequence. Distinguish what is confirmed, what is inferred, and what remains unknown. Cite specific evidence IDs."
               className="w-full resize-y border border-border bg-background p-3 text-sm leading-relaxed outline-none focus:border-primary"
             />
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground">
               Minimum 40 characters. A list of IDs alone is not a complete explanation.
             </p>
           </div>
@@ -1398,13 +1515,25 @@ function NetworkInvestigation({
           )}
         </div>
 
+        {!reportComplete && (
+          <MissingRequirements
+            items={[
+              !finding.trim() && "Choose a primary conclusion (01)",
+              !evidenceIds.trim() && "List at least one evidence ID (02)",
+              needsChars("Alternative explanation (03)", alternative, 20),
+              needsChars("Next evidence request (04)", nextEvidence, 20),
+              needsChars("Reasoning and timeline (05)", reasoning, 40),
+            ]}
+          />
+        )}
+
         {message && (
           <p className="mt-3 font-mono text-[11px] text-muted-foreground" role="status">
             {message}
           </p>
         )}
 
-        <div className="mt-4 flex items-start gap-2 text-[10px] leading-relaxed text-muted-foreground">
+        <div className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
           <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
           Reports are scored on the server. You need 60 points, the correct conclusion and written
           reasoning that cites record IDs to pass. Sign in to save progress to the leaderboard.
@@ -1419,7 +1548,7 @@ function NetworkInvestigation({
 function Metadata({ label, value }: { label: string; value: string }) {
   return (
     <div className="bg-background p-3">
-      <div className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+      <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
         {label}
       </div>
       <div className="mt-1 break-words font-mono text-xs">{value}</div>
@@ -1478,7 +1607,7 @@ function StatusTag({ state }: { state: "done" | "open" | "locked" }) {
 
   return (
     <span
-      className={`hidden items-center gap-1 border px-2 py-0.5 font-mono text-[10px] tracking-widest sm:flex ${status.className}`}
+      className={`hidden items-center gap-1 border px-2 py-0.5 font-mono text-[11px] tracking-widest sm:flex ${status.className}`}
     >
       <IconComponent className="h-3 w-3" /> {status.label}
     </span>

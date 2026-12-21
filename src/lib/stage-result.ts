@@ -10,3 +10,9 @@ export function describeSubmission(result: StageResult): string {
   if (result.persistedToSupabase) return `Passed and saved to your profile (${result.score}/100).`;
   return `Passed (${result.score}/100). Progress is saved on this device. Sign in to appear on the leaderboard.`;
 }
+
+/** A text field's remaining-characters requirement, phrased for the hint list. */
+export function needsChars(label: string, value: string, min: number): string | false {
+  const length = value.trim().length;
+  return length < min && `${label}: ${min - length} more character${min - length === 1 ? "" : "s"}`;
+}

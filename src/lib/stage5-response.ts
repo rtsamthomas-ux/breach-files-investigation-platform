@@ -317,7 +317,7 @@ export const FACT_HYPOTHESIS_ITEMS: FactHypothesisItem[] = [
   {
     id: "FH-09",
     statement:
-      "Elena Rostova initiated the export during her 08:45 web review session to steal intellectual property.",
+      "Elena Rostova initiated the export during her 09:15 web review session to steal intellectual property.",
   },
   {
     id: "FH-10",

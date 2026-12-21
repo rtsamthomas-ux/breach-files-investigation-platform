@@ -335,7 +335,7 @@ describe("Stage 5 — IncidentResponse UI & Interaction", () => {
     render(
       <IncidentResponse done={true} onComplete={vi.fn()} onContinue={vi.fn()} initialPhase={5} />,
     );
-    expect(screen.getByText(/report is not shown again here/i)).toBeInTheDocument();
+    expect(screen.getByText(/isn't shown again here/i)).toBeInTheDocument();
     expect(
       screen.queryByText(/THE GLASSHOUSE INCIDENT — RESPONSE COMPLETE/i),
     ).not.toBeInTheDocument();

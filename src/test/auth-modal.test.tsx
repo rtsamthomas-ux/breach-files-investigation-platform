@@ -62,7 +62,7 @@ describe("AuthModal — Participant Self-Registration, Login & Password Reset", 
     fireEvent.change(screen.getByPlaceholderText("analyst@agency.internal"), {
       target: { value: "palmer@agency.internal" },
     });
-    fireEvent.change(screen.getByPlaceholderText("••••••••••••"), {
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
       target: { value: "SecurePass123!" },
     });
 
